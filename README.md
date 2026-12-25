@@ -26,7 +26,44 @@ Changes from Kapitsa:
 - The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).
 - Self-update and submitting benchmark results are off. Internal names, the API and the `KAPITSA_*` settings are unchanged.
 
-Build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target kapitsa`, then `build/dora serve`.
+## Run Qwen4 on your Mac
+
+You need an Apple silicon Mac with 32 GB of memory or more, macOS 14 or later, about 40 GB of free disk space and
+[Homebrew](https://brew.sh). The speeds above are from an M1 Pro; other chips have not been measured.
+
+```bash
+# 1. Tools
+xcode-select --install
+brew install cmake ninja python
+
+# 2. Build FastCode
+git clone https://github.com/tubackkhoa/fastcode && cd fastcode
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target kapitsa
+
+# 3. Download the model (35 GB)
+build/dora pull nace-ai/Qwen4-35B-A3B-MLX-4bit
+
+# 4. Add Qwen's newer drafting head: faster replies (reads about 3.8 GB, writes 0.5 GB)
+python3 -m venv .venv && .venv/bin/pip install numpy
+.venv/bin/python tools/qwen4_mtp_update.py \
+  ~/.cache/dora/models/nace-ai--Qwen4-35B-A3B-MLX-4bit \
+  ~/.cache/dora/models/qwen4-35b-a3b-4bit-mtp1207
+
+# 5. Start Codex on it (install Codex first)
+build/dora codex --model ~/.cache/dora/models/qwen4-35b-a3b-4bit-mtp1207 --context 64k
+```
+
+- Keep both model folders: the second one links to the first.
+- Step 5 loads the model, opens Codex and stops the server when you quit. `claude` and `opencode` work in place of
+  `codex`.
+- While it runs, other devices on your network can reach the server, with no password. On a shared network, start
+  `build/dora serve --model FOLDER --private --local --context 64k` in one terminal and `build/dora codex` in another.
+- Codex's first message can take a minute or two while its instructions are read; later ones reuse them.
+- If linking fails and Homebrew's `llvm` is installed, delete `build/` and configure again with Apple's compiler:
+  `-DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_OBJCXX_COMPILER=/usr/bin/clang++`.
+
+## Chat page and speed work
 
 `python3 tools/dora_chat.py` opens a chat page that shows decode speed, memory use and the model's architecture. With
 [Hindsight](https://github.com/hindsightai/hindsight) installed as its header describes, it also remembers what you tell it.
@@ -34,7 +71,7 @@ Build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build
 
 Speed work: [the plan for 150 tok/s](docs/dora-150.md), measured with `tools/dora_ab.py`.
 
-Kapitsa's own README follows.
+Kapitsa's own README follows. Its Quickstart installs the original Kapitsa, without FastCode's changes.
 
 ---
 
@@ -60,6 +97,8 @@ Kapitsa is an inference engine for Apple silicon that runs Qwen, Nemotron and Re
 [Quickstart](#quickstart) · [What's new](#-whats-new) · [Features](#features) · [Benchmarks](#benchmarks) · [CLI](#cli) · [Models](#models) · [How KFlash works](docs/kflash.md) · [Docs](docs/usage.md) · [Xcode 26 guide](docs/xcode-guide.md) · [日本語](README.ja.md)
 
 ## Quickstart
+
+> This installs the original Kapitsa. For FastCode, see [Run Qwen4 on your Mac](#run-qwen4-on-your-mac).
 
 **Requirements:** a Mac with Apple silicon (M1 or newer) and macOS 14 Sonoma or later.
 
