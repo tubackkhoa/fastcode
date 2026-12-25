@@ -64,6 +64,7 @@ QWEN4 = {
     "name": "Qwen4-35B-A3B",
     "folders": ["qwen4-35b-a3b-4bit-mtp1207", "nace-ai--Qwen4-35B-A3B-MLX-4bit"],
     "repo": "nace-ai/Qwen4-35B-A3B-MLX-4bit",
+    "memory": int(21.5 * 2**30),  # Measured with the default context
 }
 
 SYSTEM_PROMPT = (
@@ -122,16 +123,39 @@ def sysctl(name):
     return subprocess.check_output(["sysctl", "-n", name], text=True).strip()
 
 
-def mac_memory_used():
-    """App + wired + compressed memory, as Activity Monitor's "Memory Used"."""
+def mac_memory():
+    """(used, swapped_in) in bytes. Used is app + wired + compressed memory, as Activity
+    Monitor's "Memory Used"; swapped_in is what was read back from swap since startup."""
     text = subprocess.check_output(["vm_stat"], text=True)
     page = int(re.search(r"page size of (\d+)", text)[1])
     pages = {k: int(v) for k, v in re.findall(r'^"?([^:"]+)"?:\s+(\d+)', text, re.M)}
-    return page * (
+    used = (
         pages["Anonymous pages"]
         - pages["Pages purgeable"]
         + pages["Pages wired down"]
         + pages["Pages occupied by compressor"]
+    )
+    return page * used, page * pages["Swapins"]
+
+
+def memory_pressure():
+    """Whether macOS reports memory pressure (yellow or red in Activity Monitor)."""
+    return int(sysctl("kern.memorystatus_vm_pressure_level")) > 1
+
+
+def low_memory_warning(name, needed):
+    """What to print before loading a model of `needed` bytes, or None if it fits."""
+    available = max(0, int(sysctl("hw.memsize")) - mac_memory()[0])
+    if available < needed:
+        reason = f"{available / 2**30:.0f} GB is available"
+    elif memory_pressure():
+        reason = "macOS reports memory pressure"
+    else:
+        return None
+    return (
+        f"Low memory: {name} takes about {needed / 2**30:.0f} GB and {reason}.\n"
+        "Replies may stall while macOS swaps. Quit large apps, such as virtual machines and\n"
+        "browsers, or press Ctrl+C and run the smaller default model."
     )
 
 
@@ -210,6 +234,7 @@ class Dora:
 
     def __init__(self, model, mode, context, slots, name=None):
         self.mode, self.context, self.name = mode, context, name
+        self.swap = time.monotonic(), mac_memory()[1]
         self.port = free_port()
         env = dict(
             os.environ,
@@ -296,10 +321,17 @@ class Dora:
         return info
 
     def status(self):
+        used, swapped_in = mac_memory()
+        now, (before, last) = time.monotonic(), self.swap
+        self.swap = now, swapped_in
+        # Under pressure macOS swaps an idle model out. Reading it back can outlast the
+        # pressure, so more than 50 MB/s from swap counts too
+        swapping = swapped_in - last > 50e6 * max(now - before, 0.5)
         return {
             "running": self.process.poll() is None,
             "dora": process_memory(self.process.pid),
-            "used": mac_memory_used(),
+            "used": used,
+            "low_memory": memory_pressure() or swapping,
         }
 
     def chat(self, messages, temperature, max_tokens):
@@ -998,7 +1030,7 @@ details { margin-top: 8px; } summary { cursor: pointer; }
 </aside>
 <script>
 const $ = id => document.getElementById(id), main = document.querySelector("main");
-let messages = [], active = null, info = null, replies = [];
+let messages = [], active = null, info = null, replies = [], waiting = null;
 
 const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const inline = s => esc(s).split(/(`[^`]+`)/).map(p => p.length > 2 && p[0] === "`"
@@ -1123,6 +1155,7 @@ async function showMemory() {
   try {
     const s = await (await fetch("/status")).json();
     if (!s.running || !s.dora) throw new Error();
+    if (waiting) waiting.textContent = s.low_memory ? "Low memory, reloading the model…" : "Reading prompt…";
     const total = info.memory_total, mem = s.hindsight ?? 0, other = Math.max(0, s.used - s.dora - mem);
     $("ram").textContent = gb(s.dora);
     $("bar-dora").style.width = `${s.dora / total * 100}%`;
@@ -1159,6 +1192,7 @@ async function send(text) {
   question.textContent = text;
   const bot = add("bot"), body = add("", bot), line = add("stats", bot);
   line.textContent = "Reading prompt…";
+  waiting = line;  // Until the first text, showMemory keeps this line up to date
   main.scrollTop = main.scrollHeight;
 
   const control = active = new AbortController();
@@ -1178,6 +1212,7 @@ async function send(text) {
     frame = 0;
     const follow = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
     body.innerHTML = render(reply);
+    if (waiting === line && (reply || stats || finish)) waiting = null;
     if (stats) {
       line.textContent = `${stats.tps?.toFixed(1) ?? "–"} tok/s · ${stats.tokens} tokens · first token ${Math.round(stats.ttft_ms)} ms`
         + (finish === "length" ? " · stopped at the length limit" : finish === "stopped" ? " · stopped" : "");
@@ -1220,6 +1255,7 @@ async function send(text) {
     else add("error", bot).textContent = `Reply failed: ${error.message}`;
   }
   cancelAnimationFrame(frame);
+  if (waiting === line) waiting = null;
   if (stats) replies.push(stats);
   draw();
   if (!stats) line.textContent = finish === "stopped" ? "Stopped" : "";
@@ -1400,6 +1436,8 @@ def main():
     elif want_memory and not use_memory:
         print("Long-term memory is off: Hindsight is not installed in ~/dora-memory.")
 
+    if qwen4 and (warning := low_memory_warning(title, QWEN4["memory"])):
+        print(warning)
     print(f"Loading {args.model} ({args.mode}) ...", flush=True)
     # One slot each for the chat, the choice of facts and Hindsight's requests. With
     # their prompt_cache_key none pushes another out of Dora's cache
