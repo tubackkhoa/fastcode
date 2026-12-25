@@ -1,10 +1,28 @@
-# Dora
+# FastCode
 
-A local fork of [Kapitsa](https://github.com/nace-ai/kapitsa) 0.2.45 (Apache 2.0) tuned for Qwen3.5-4B on M1 Macs.
+Fast local coding models on Apple silicon. A fork of [Kapitsa](https://github.com/nace-ai/kapitsa) 0.2.45 (Apache 2.0),
+tuned on an M1 Pro. The program itself is called `dora`.
+
+Qwen4-35B-A3B (4-bit) on an M1 Pro (16 GPU cores, 32 GB), macOS 26.3.1, in tok/s:
+
+| Task | Before | FastCode |
+|---|---|---|
+| Rewrite a file with a small change | 40 | **103** |
+| Tool call | 35 | **56** |
+| Write new code | 37 | **52** |
+| Reply with 8.5K tokens of context | 32 | **43** |
+
+"Before" is this fork before its Qwen4 speed work. The FastCode figures use Qwen's newer drafting head
+(`tools/qwen4_mtp_update.py` adds it to the downloaded model). The model takes about 22 GB of memory; when other apps
+leave less than that, replies can stall.
 
 Changes from Kapitsa:
 - The target's LM head runs as a calibrated shortlist in KFlash verifies, and the drafter's shortlist is on for the M1
   (`src/model/qwen35_v8.cpp`, `src/model/dflash2.cpp`; calibration: `tools/calibrate_lr_head.py`).
+- Qwen4-35B-A3B checks its drafts on faster 8-row kernels and drafts 3 tokens deep on Macs without matrix units
+  (`NI_ROWS8`). Some temperature-0 replies differ from Kapitsa's at near-ties.
+- Text that repeats the conversation, such as a file being rewritten, is drafted by copying it (`NI_KFLASH_COPY`,
+  `src/model/copy_lane.h`).
 - The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).
 - Self-update and submitting benchmark results are off. Internal names, the API and the `KAPITSA_*` settings are unchanged.
 
