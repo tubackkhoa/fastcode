@@ -249,7 +249,7 @@ static QLinear qlin_of(const QMat& m, uint32_t N, uint32_t K, int bits, std::vec
 // gu: gate and up of N x K each (fused SwiGLU kernels), else one N x K matrix
 static void run_dfl_cmp(Gpu& g, const char* what, uint32_t N, uint32_t K, bool gu) {
   std::mt19937 rng(11);
-  const int bits = 4;
+  const int bits = getenv("BITS") ? atoi(getenv("BITS")) : 4;  // the kernels named must be of this width
   const size_t mbytes = (size_t(N) * K * bits / 8 + size_t(N) * K / 64 * 4) * (gu ? 2 : 1);
   const int copies = std::clamp(int(1.0e9 / mbytes), 1, 400);
   std::vector<QMat> mats;
@@ -352,7 +352,7 @@ static void run_dfl_cmp(Gpu& g, const char* what, uint32_t N, uint32_t K, bool g
 // with "16" allow 16 simdgroups per threadgroup). Prints min / median us and GB/s per kernel.
 static void run_cmp(Gpu& g, uint32_t N, uint32_t K, int reps, const std::vector<std::string>& specs) {
   std::mt19937 rng(7);
-  const int bits = 4;
+  const int bits = getenv("BITS") ? atoi(getenv("BITS")) : 4;  // the kernels named must be of this width
   const size_t mbytes = size_t(N) * K * bits / 8 + size_t(N) * K / 64 * 4;
   const int copies = std::clamp(int(1.0e9 / mbytes), 1, 400);
   std::vector<QMat> mats;

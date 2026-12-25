@@ -337,6 +337,9 @@ NI_INLINE void moe_gu_rows_impl(const device uint32_t* gw, const device bfloat* 
   }
 NI_MOE_GU_ROWS(moe_gate_up_rows_g64, 64, 4, true)
 NI_MOE_GU_ROWS(moe_gate_up_rows_g32_s8, 32, 8, false)
+// 4-bit group-64 experts with an 8-bit shared expert (Qwen4-35B-A3B): bit for bit moeg_gu_rows_f4g64_f8g64, whose gate
+// and up each read x (M1 Pro, 40 layers of 4 rows: 11.9 -> 9.4 ms)
+NI_MOE_GU_ROWS(moe_gate_up_rows_g64_s8, 64, 8, true)
 
 // down grid: (row tiles over D, R). x[r, row] += sum_slot wts[r, slot] * (down_slot[row] . h[r, slot]).
 // The shared expert's down projection may use a different quantization (sbits/sgs below).

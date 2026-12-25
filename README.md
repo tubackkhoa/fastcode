@@ -7,20 +7,22 @@ Qwen4-35B-A3B (4-bit) on an M1 Pro (16 GPU cores, 32 GB), macOS 26.3.1, in tok/s
 
 | Task | Before | FastCode |
 |---|---|---|
-| Rewrite a file with a small change | 40 | **103** |
-| Tool call | 35 | **56** |
-| Write new code | 37 | **52** |
+| Rewrite a file with a small change | 40 | **111** |
+| Tool call | 35 | **57** |
+| Write new code | 37 | **54** |
 | Reply with 8.5K tokens of context | 32 | **43** |
 
 "Before" is this fork before its Qwen4 speed work. The FastCode figures use Qwen's newer drafting head
 (`tools/qwen4_mtp_update.py` adds it to the downloaded model). The model takes about 22 GB of memory; when other apps
-leave less than that, replies can stall.
+leave less than that, replies can stall. The 8.5K figure was measured before the latest kernels.
 
 Changes from Kapitsa:
 - The target's LM head runs as a calibrated shortlist in KFlash verifies, and the drafter's shortlist is on for the M1
   (`src/model/qwen35_v8.cpp`, `src/model/dflash2.cpp`; calibration: `tools/calibrate_lr_head.py`).
 - Qwen4-35B-A3B checks its drafts on faster 8-row kernels and drafts 3 tokens deep on Macs without matrix units
   (`NI_ROWS8`). Some temperature-0 replies differ from Kapitsa's at near-ties.
+- Its 4-bit expert and 8-bit dense kernels do less work per draft check, with the same outputs
+  (`src/kernels/verify.metal`, `src/kernels/wfmt.metal`).
 - Text that repeats the conversation, such as a file being rewritten, is drafted by copying it (`NI_KFLASH_COPY`,
   `src/model/copy_lane.h`). Files an agent read with line numbers are copied without them (`src/model/copy_forms.h`).
 - The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).

@@ -1036,7 +1036,8 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   e.buf(3, L.sd.w->buf); e.buf(4, L.sd.s->buf); e.buf(5, L.sd.b->buf);
   e.buf(6, eh_); e.buf(7, ridx_); e.buf(8, rwts_); e.buf(9, x);
   e.val(10, dp);
-  e.dispatch((D + rows * nsg - 1) / (rows * nsg), R, 1, 32 * nsg);
+  const uint32_t dtile = moe_down_rows_per_sg(dn_k) * nsg;
+  e.dispatch((D + dtile - 1) / dtile, R, 1, 32 * nsg);
 }
 
 // Dense SwiGLU MLP for R rows: x += down(silu(gate(n)) * up(n)), n = norm(x).

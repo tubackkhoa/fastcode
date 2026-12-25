@@ -1854,6 +1854,7 @@ std::string moe_rows_kernel(bool gate_up, const QLinear& e, const QLinear& s, bo
     return pair == "f4g64_f8g64" || pair == "f3g64_f8g64" ? "moeg_down_rows_" + pair + "_w" : "";
   }
   if (e.q4() && s.q4()) return gate_up ? "moe_gate_up_rows_g64" : "moe_down_rows_g64";
+  if (e.q4() && s.q8()) return gate_up ? "moe_gate_up_rows_g64_s8" : "moeg_down_rows4_f4g64_f8g64";
   if (e.bits == 4 && e.gs == 32 && s.q8()) return gate_up ? "moe_gate_up_rows_g32_s8" : "moe_down_rows_g32_s8";
   static const std::set<std::string> have = {"f16_f16",     "f8g64_f8g64", "f4g64_f8g64", "f6g64_f6g64", "f6g64_f8g64",
                                              "f5g64_f5g64", "f5g64_f8g64", "f3g64_f8g64", "f4g64_f4g64"};
@@ -1861,6 +1862,7 @@ std::string moe_rows_kernel(bool gate_up, const QLinear& e, const QLinear& s, bo
   if (!have.count(pair)) return "";
   return (gate_up ? "moeg_gu_rows_" : "moeg_down_rows_") + pair;
 }
+uint32_t moe_down_rows_per_sg(const std::string& kernel) { return kernel.rfind("moeg_down_rows4_", 0) == 0 ? 4 : 2; }
 // The routed experts' prefill GEMMs: qrm (4-bit group 64) or the generic qrmf / qmmsf_moe forms.
 static bool moe_prefill_format(const QLinear& q) {
   if (q.bits == 4) return q.gs % 32 == 0;

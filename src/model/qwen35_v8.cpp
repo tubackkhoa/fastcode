@@ -830,6 +830,11 @@ void Qwen35::enc_qmm8(Encoder& e, const std::vector<Seg8>& segs, int R, const Bu
   V8Plan pl = v8_plan(Ntot, K, bits == 8 ? 1 : 2);
   if (x2) pl.nf = 1;
   else if (bits == 8) pl.nf = std::min(pl.nf, 2);
+  // The M1's plan (kplan 3): 8-bit grids of 1024+ rows take 2 fragments a simdgroup on the same k-slices, so the sums are
+  // bit for bit those of 1 (bench_v8 cmp, BITS=8, 16-core M1 Pro, medians of 9: 12288x2048 166 vs 187 us, 9856x2048 139
+  // vs 154, 2048x4096 63 vs 70, LM head 248320x2048 3110 vs 3603; 256 rows are 3-7% slower and keep 1)
+  static const bool nf_set = env_int("NI_V8_NF", 0) != 0;
+  if (!x2 && bits == 8 && !nf_set && v8_knobs().kplan == 3 && Ntot >= 1024) pl.nf = 2;
   // NI_V8_GEMM picks the 4-bit inner loop: pf (default: software-pipelined), base, s (split chains), pfs
   static const std::string var = getenv("NI_V8_GEMM") && *getenv("NI_V8_GEMM") ? getenv("NI_V8_GEMM") : "pf";
   std::string pre = x2 ? "qmm8x2" : bits == 4 && var != "base" ? "qmm8" + var : "qmm8";

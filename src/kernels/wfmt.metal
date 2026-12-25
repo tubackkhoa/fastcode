@@ -438,14 +438,44 @@ NI_INLINE void moeg_gu_rows_impl(const device uint32_t* gw, const device bfloat*
                                        tgp, tid, ntg3.x, sg, nsg, lane, xs);                                  \
   }
 
+// wf_rows_acc<4, 64, ROWS> over a whole row of K, bit for bit: the codes are masked in place and x carries the 16^-j
+// instead (exact powers of two), so a weight costs an AND rather than a shift and an AND.
+template <int ROWS>
+NI_INLINE void wf4g64_rows_acc(const device uint32_t* w, const device bfloat* scales, const device bfloat* biases,
+                               threadgroup const float* xs, uint K, thread const uint* rows, uint lane,
+                               thread float* acc) {
+  constexpr float4 lo = float4(1.0f, 1.0f / 16, 1.0f / 256, 1.0f / 4096);
+  for (uint k0 = lane * 16; k0 < K; k0 += 512) {
+    float4 x[4];
+    float xsum = 0.0f;
+    _Pragma("clang loop unroll(full)")
+    for (int i = 0; i < 4; ++i) {
+      const float4 v = ((threadgroup const float4*)(xs + k0))[i];
+      xsum += v.x + v.y + v.z + v.w;
+      x[i] = v * ((i & 1) ? lo * (1.0f / 65536) : lo);
+    }
+    _Pragma("clang loop unroll(full)")
+    for (int r = 0; r < ROWS; ++r) {
+      const uint2 v = *(const device uint2*)(w + rows[r] * (K / 8) + k0 / 8);
+      float d = 0.0f;
+      _Pragma("clang loop unroll(full)")
+      for (int i = 0; i < 2; ++i)
+        _Pragma("clang loop unroll(full)")
+        for (int j = 0; j < 8; ++j) d = fma(float(v[i] & (15u << (4 * j))), x[i * 2 + j / 4][j % 4], d);
+      const uint gi = rows[r] * (K / 64) + k0 / 64;
+      acc[r] += float(scales[gi]) * d + float(biases[gi]) * xsum;
+    }
+  }
+}
+
 // down grid: (row tiles over D, R): x[r, row] += sum_slot wts[r, slot] * (down_slot[row] . h[r, slot]).
-template <int FE, int GE, int FD, int GD>
+// ROWS: weight rows per simdgroup (moe_down_rows_per_sg in qwen35.cpp).
+template <int FE, int GE, int FD, int GD, int ROWS = 2>
 NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloat* dsc, const device bfloat* dbi,
                                    const device uint32_t* sdw, const device bfloat* sds, const device bfloat* sdb,
                                    const device float* h, const device uint* idx, const device float* wts,
                                    device float* x, constant MoeRowsDownParams& p, uint2 tgp, uint tid, uint ntg,
                                    uint sg, uint nsg, uint lane, threadgroup float* hs) {
-  constexpr int ROWS = 2;
   const uint r = tgp.y;
   const uint Imax = max(p.I, p.SI);
   for (uint i = tid; i < (p.k + 1) * Imax / 4; i += ntg)
@@ -455,15 +485,18 @@ NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloa
   if (row0 >= p.D) return;
   uint rows[ROWS];
   for (int q = 0; q < ROWS; ++q) rows[q] = min(row0 + q, p.D - 1);
-  float tot[ROWS] = {0.0f, 0.0f};
+  float tot[ROWS] = {};
   for (uint slot = 0; slot <= p.k; ++slot) {
-    float a[ROWS] = {0.0f, 0.0f};
+    float a[ROWS] = {};
     if (slot == p.k) {
       wf_rows_acc<FD, GD, ROWS>(sdw, sds, sdb, hs + slot * Imax, p.SI, 0, p.SI, rows, lane, a);
     } else {
       const uint e = idx[r * p.k + slot];
       const uint wo = e * p.D * wf_wpr(FE, p.I), so = FE == 16 ? 0u : e * p.D * (p.I / uint(GE));
-      wf_rows_acc<FE, GE, ROWS>(dw + wo, dsc + so, dbi + so, hs + slot * Imax, p.I, 0, p.I, rows, lane, a);
+      if (FE == 4 && GE == 64 && ROWS == 4)
+        wf4g64_rows_acc<ROWS>(dw + wo, dsc + so, dbi + so, hs + slot * Imax, p.I, rows, lane, a);
+      else
+        wf_rows_acc<FE, GE, ROWS>(dw + wo, dsc + so, dbi + so, hs + slot * Imax, p.I, 0, p.I, rows, lane, a);
     }
     const float ws = wts[r * (p.k + 1) + slot];
     for (int q = 0; q < ROWS; ++q) tot[q] += ws * a[q];
@@ -474,7 +507,7 @@ NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloa
   }
 }
 
-#define NI_MOEG_DOWN_ROWS(NAME, FE, GE, FD, GD, HS)                                                             \
+#define NI_MOEG_DOWN_ROWS(NAME, FE, GE, FD, GD, HS, ...)                                                             \
   [[kernel]] void NAME(const device uint32_t* dw [[buffer(0)]], const device bfloat* dsc [[buffer(1)]],       \
                        const device bfloat* dbi [[buffer(2)]], const device uint32_t* sdw [[buffer(3)]],      \
                        const device bfloat* sds [[buffer(4)]], const device bfloat* sdb [[buffer(5)]],        \
@@ -485,7 +518,7 @@ NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloa
                        uint sg [[simdgroup_index_in_threadgroup]], uint nsg [[simdgroups_per_threadgroup]],   \
                        uint lane [[thread_index_in_simdgroup]]) {                                             \
     threadgroup float hs[HS];                                                                                \
-    moeg_down_rows_impl<FE, GE, FD, GD>(dw, dsc, dbi, sdw, sds, sdb, h, idx, wts, x, p, tgp, tid, ntg2.x, sg, nsg, \
+    moeg_down_rows_impl<FE, GE, FD, GD, ##__VA_ARGS__>(dw, dsc, dbi, sdw, sds, sdb, h, idx, wts, x, p, tgp, tid, ntg2.x, sg, nsg, \
                                         lane, hs);                                                           \
   }
 
@@ -1543,6 +1576,8 @@ NI_MOEG_GU_ROWS(moeg_gu_rows_f8g64_f8g64, 8, 64, 8, 64)
 NI_MOEG_DOWN_ROWS(moeg_down_rows_f8g64_f8g64, 8, 64, 8, 64, 9 * 512)
 NI_MOEG_GU_ROWS(moeg_gu_rows_f4g64_f8g64, 4, 64, 8, 64)
 NI_MOEG_DOWN_ROWS(moeg_down_rows_f4g64_f8g64, 4, 64, 8, 64, 9 * 512)
+// the same outputs bit for bit, 4 weight rows per simdgroup (M1 Pro, 40 layers of 4 rows: 7.5 -> 5.3 ms)
+NI_MOEG_DOWN_ROWS(moeg_down_rows4_f4g64_f8g64, 4, 64, 8, 64, 9 * 512, 4)
 NI_MOEG_GU_ROWS(moeg_gu_rows_f6g64_f6g64, 6, 64, 6, 64)
 NI_MOEG_DOWN_ROWS(moeg_down_rows_f6g64_f6g64, 6, 64, 6, 64, 9 * 512)
 NI_MOEG_GU_ROWS(moeg_gu_rows_f6g64_f8g64, 6, 64, 8, 64)
