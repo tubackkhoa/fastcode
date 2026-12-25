@@ -77,7 +77,7 @@ std::vector<Source> image_sources(const ojson& messages) {
     for (const ojson& it : m["content"]) {
       if (is_image_part(it)) out.push_back(source_of(it));
       else if (is_video_part(it))
-        throw Error("video input is not supported: Kapitsa takes images only (image_url parts with a data: or "
+        throw Error("video input is not supported: Dora takes images only (image_url parts with a data: or "
                     "http(s) URL)");
     }
   }
@@ -160,7 +160,7 @@ std::string fetch(const Source& src, const FetchLimits& lim) {
     std::string bytes = b64 ? base64_decode(u.data() + comma + 1, u.size() - comma - 1)
                             : percent_decode(u.data() + comma + 1, u.size() - comma - 1);
     if (bytes.size() > lim.max_bytes)
-      throw Error("an image is " + mb(bytes.size()) + ", more than the " + mb(lim.max_bytes) + " Kapitsa takes (NI_IMAGE_MAX_MB)");
+      throw Error("an image is " + mb(bytes.size()) + ", more than the " + mb(lim.max_bytes) + " Dora takes (NI_IMAGE_MAX_MB)");
     if (bytes.empty()) throw Error("an image data: URL is empty");
     return bytes;
   }
@@ -183,7 +183,7 @@ std::string fetch(const Source& src, const FetchLimits& lim) {
     return body;
   }
   throw Error("unsupported image URL \"" + u.substr(0, 40) + (u.size() > 40 ? "..." : "") +
-              "\": Kapitsa takes data: URLs (base64) and http(s) URLs");
+              "\": Dora takes data: URLs (base64) and http(s) URLs");
 }
 
 // ---- decoding ----
@@ -366,7 +366,7 @@ Image decode(const std::string& bytes) {
     if (im.width < 1 || im.height < 1 || double(im.width) * im.height > 100e6) {
       CGImageRelease(img);
       throw Error("the image is " + std::to_string(im.width) + " x " + std::to_string(im.height) +
-                  " pixels: Kapitsa takes images of up to 100 megapixels");
+                  " pixels: Dora takes images of up to 100 megapixels");
     }
     try {
       if (!raw_rgb(img, im.rgb)) drawn_rgb(img, im.rgb);

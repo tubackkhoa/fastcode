@@ -745,6 +745,10 @@ class Qwen35 : public Model {
   void enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bool mtp_layer, const Buffer* in = nullptr);
   // ---- 8-row verify path (qwen35_v8.cpp) ----
   void load_v8_packed_coeff();
+  // The target's LM head as a rank-r shortlist for 8-row tree verifies (NI_V8_LOWRANK=r; see build_lr_head)
+  void build_lr_head();
+  static int lr_head_request(const Qwen35Config& c);
+  bool enc_lr_head(Encoder& e, int R, uint32_t K, const Buffer* tree, uint32_t* n_cand);
   void v8_alloc();
   void encode_verify8(Encoder& e, Seq& s, int pos, int R, const SamplingParams& sp, uint32_t step);
   // x rows (fp32, x_ld floats apart) -> X8 table (+ group sums), optional RMSNorm, optional lo table.
@@ -834,6 +838,9 @@ class Qwen35 : public Model {
   std::vector<Buffer> owned_bufs_;
   // Explicit immutable target objects; never dynamic drafter/selector weights.
   std::unordered_map<const QLinear*, PackedCoeffBuffers> v8_packed_coeff_;
+  QLinear lr_ex_, lrA_, lrB_;       // build_lr_head: logits ~ (x A^T) B^T, B's rows in the shortlist's strided order
+  Buffer lr_perm_, lr_y_, lr_logits_;
+  uint32_t lr_r_ = 0, lr_n_ = 0;  // the rank (0: none), B's rows (whole 2048-row chunks)
 
   size_t mem_budget_ = 0;
   bool gdn_sigmoid_ = false;  // the gated norm's gate: sigmoid (Qwen3.8-Flash-Next), else silu

@@ -69,7 +69,8 @@ bool DFlash2::lanes_default(const std::string& model_dir, const Qwen35Config& c)
 
 static int lowrank_request() {
   const char* v = kenv("LOWRANK");
-  return v && *v ? atoi(v) : simd_gpu() ? 768 : 0;
+  // (the M1 too: 16-core M1 Pro, 4B: drafting pass 6.60 -> 5.87 ms, the same tokens on 13 prompts)
+  return v && *v ? atoi(v) : simd_gpu() || legacy_gpu() ? 768 : 0;
 }
 
 static bool default_v8(size_t hidden, bool moe, bool head_q4) {

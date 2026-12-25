@@ -2496,3 +2496,44 @@ NI_INLINE void gdn_gnorm_x8_impl(const device float* o_raw, const device float* 
   threadgroup half hs[8][128];
   gdn_gnorm_x8_impl<true>(o_raw, z, norm_w, table, sums, p, table_t, hs, hg.x, tid, sg, lane, hg.y);
 }
+
+// The LM head shortlist's exact logits (Qwen35::enc_lr_head): candidate c of row r (stage 1 over the approximate logits:
+// a shortlist position, perm -> the token id, 0xffffffff: padding) scored with the head's 4-bit row and the normalized
+// input rounded to half as the 8-row GEMM reads it. p.n = K, p.ld = candidates per row, p.nchunks = the exact rows before the
+// shortlist's. grid (ceil(ld / 8), rows) x 256.
+[[kernel]] void lr_head_rescore(const device float* x [[buffer(0)]], const device uint* w [[buffer(1)]],
+                                const device ushort* sc [[buffer(2)]], const device ushort* bi [[buffer(3)]],
+                                const device uint* perm [[buffer(4)]], device float* cv [[buffer(5)]],
+                                device uint* ci [[buffer(6)]], constant uint* p [[buffer(7)]],
+                                uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                                uint lane [[thread_index_in_simdgroup]]) {
+  const uint K = p[0], ld = p[1], c = tg.x * 8 + sg;
+  if (c >= ld) return;
+  const uint o = tg.y * ld + c, pos = ci[o];
+  if (pos < p[2]) return;  // an exact row (its id and logit stand)
+  const uint id = pos == 0xffffffffu ? pos : perm[pos - p[2]];
+  if (id == 0xffffffffu) {
+    if (lane == 0) {
+      cv[o] = -INFINITY;
+      ci[o] = 0xffffffffu;
+    }
+    return;
+  }
+  const device uint* wr = w + size_t(id) * (K / 8);
+  const device float* xr = x + tg.y * K;
+  float acc = 0.0f;
+  for (uint wi = lane; wi < K / 8; wi += 32) {
+    const uint q = wr[wi];
+    const size_t g = size_t(id) * (K / 64) + wi / 8;
+    const float4 x0 = float4(half4(*(const device float4*)(xr + wi * 8)));
+    const float4 x1 = float4(half4(*(const device float4*)(xr + wi * 8 + 4)));
+    const float4 q0 = float4(q & 15u, (q >> 4) & 15u, (q >> 8) & 15u, (q >> 12) & 15u);
+    const float4 q1 = float4((q >> 16) & 15u, (q >> 20) & 15u, (q >> 24) & 15u, (q >> 28) & 15u);
+    acc += v8_bf(sc[g]) * (dot(q0, x0) + dot(q1, x1)) + v8_bf(bi[g]) * (dot(x0, float4(1.0f)) + dot(x1, float4(1.0f)));
+  }
+  acc = simd_sum(acc);
+  if (lane == 0) {
+    cv[o] = acc;
+    ci[o] = id;
+  }
+}

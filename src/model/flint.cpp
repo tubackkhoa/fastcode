@@ -213,7 +213,7 @@ FlintConfig Flint::read_config(const std::string& dir) {
       if (v.is_object())
         if (const uint32_t t = gguf::iq_mode_type(v.value("mode", std::string()))) c.iq[k] = t;
   } else {
-    fatal("%s: an unquantized Flint checkpoint; Kapitsa runs Flint's MLX export (RecursiveSI/flint-int4)", dir.c_str());
+    fatal("%s: an unquantized Flint checkpoint; Dora runs Flint's MLX export (RecursiveSI/flint-int4)", dir.c_str());
   }
   if ((c.bits != 4 && c.bits != 8) || c.gs != 64 || (c.embed_bits != 4 && c.embed_bits != 8))
     fatal("%s: Flint in %d-bit group %d is not supported (MLX 4- or 8-bit group 64, as RecursiveSI/flint-int4)",
@@ -222,7 +222,7 @@ FlintConfig Flint::read_config(const std::string& dir) {
       c.hq % c.hkv || c.hq / c.hkv > 8 || c.hd != 128 || c.experts != 256 || c.top_k < 1 || c.top_k > 8 ||
       c.window <= 0 || c.moe_I % 64 || c.shared_I % 64 || c.ffn % 64 ||
       size_t(c.top_k + 1) * size_t(std::max(c.moe_I, c.shared_I)) > 7168)
-    fatal("%s: a Flint shape Kapitsa does not run (hidden %d, heads %d / %d of %d, %d experts top-%d, window %d)",
+    fatal("%s: a Flint shape Dora does not run (hidden %d, heads %d / %d of %d, %d experts top-%d, window %d)",
           dir.c_str(), c.hidden, c.hq, c.hkv, c.hd, c.experts, c.top_k, c.window);
   return c;
 }

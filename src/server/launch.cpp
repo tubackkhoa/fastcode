@@ -41,14 +41,14 @@ using json = nlohmann::ordered_json;
 namespace {
 
 const char* kHelp =
-    "kapitsa <agent> [--model M] [--port P] [--context N] [--loops N] [--api-key K] [agent arguments]\n"
+    "dora <agent> [--model M] [--port P] [--context N] [--loops N] [--api-key K] [agent arguments]\n"
     "                [-- agent arguments]\n\n"
     "Agents: claude, codex, opencode, pi, hermes, aider, goose, copilot\n\n"
-    "Starts a coding agent on Kapitsa. If Kapitsa is already serving on 127.0.0.1:P (default\n"
+    "Starts a coding agent on Dora. If Dora is already serving on 127.0.0.1:P (default\n"
     "8000), the agent uses that server; otherwise one is started for it (downloading the model the first time) with\n"
     "the model's own context (less where this Mac's memory is tight), and stopped when the agent exits. Its log is in\n"
     "%s/logs/serve-P.log.\n\n"
-    "  --model M     the model to start (35b, 27b, 4b ...; kapitsa --help). Default: asked in a terminal; else the\n"
+    "  --model M     the model to start (35b, 27b, 4b ...; dora --help). Default: asked in a terminal; else the\n"
     "                model picked last if it is downloaded, else the best for this Mac\n"
     "  --port P      the server's port (default 8000)\n"
     "  --context N   its context: tokens, k or m of them (128k, 1m), or max, the model's limit (default: the model's limit, or\n"
@@ -57,10 +57,10 @@ const char* kHelp =
     "                accurate on agentic tasks)\n"
     "  --api-key K   the server's API key, if it was started with one\n\n"
     "Every other argument goes to the agent, e.g.\n"
-    "  kapitsa claude -p \"what does this repo do?\"\n"
-    "  kapitsa codex exec \"fix the failing test\"\n"
-    "  kapitsa opencode run \"add a --verbose flag\"\n"
-    "  kapitsa pi -p \"list the TODOs in this repo\"\n"
+    "  dora claude -p \"what does this repo do?\"\n"
+    "  dora codex exec \"fix the failing test\"\n"
+    "  dora opencode run \"add a --verbose flag\"\n"
+    "  dora pi -p \"list the TODOs in this repo\"\n"
     "Arguments after -- go to the agent too (for its own --model, --port or --help).\n";
 
 // The executable of this process, for the server it starts
@@ -99,7 +99,7 @@ int probe(int port, const std::string& key, Running* out, std::string* why) {
   const Got g = get(port, "/v1/models", key, 3);
   if (g.status < 0) return 0;
   if (g.status == 401) {
-    *why = "The Kapitsa on port " + std::to_string(port) + " needs an API key: pass --api-key KEY.";
+    *why = "The Dora on port " + std::to_string(port) + " needs an API key: pass --api-key KEY.";
     return -1;
   }
   const json j = json::parse(g.body, nullptr, false);
@@ -139,8 +139,8 @@ std::string brew_service_stop(int port) {
   const char* home = getenv("HOME");
   std::vector<std::pair<std::string, std::string>> jobs;
   for (const char* label : {"sh.brew.kapitsa", "homebrew.mxcl.kapitsa"}) {
-    if (home && *home) jobs.push_back({std::string(home) + "/Library/LaunchAgents/" + label + ".plist", "brew services stop kapitsa"});
-    jobs.push_back({std::string("/Library/LaunchDaemons/") + label + ".plist", "sudo brew services stop kapitsa"});
+    if (home && *home) jobs.push_back({std::string(home) + "/Library/LaunchAgents/" + label + ".plist", "brew services stop dora"});
+    jobs.push_back({std::string("/Library/LaunchDaemons/") + label + ".plist", "sudo brew services stop dora"});
   }
   for (const auto& [plist, stop] : jobs) {
     FILE* f = fopen(plist.c_str(), "rb");
@@ -207,7 +207,7 @@ std::string last_log_line(const std::string& path) {
   while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
   size_t a = s.find_last_of("\n\r");
   s = a == std::string::npos ? s : s.substr(a + 1);
-  if (s.rfind("[kapitsa] ", 0) == 0) s = s.substr(10);
+  if (s.rfind("[dora] ", 0) == 0) s = s.substr(7);
   size_t e;
   while ((e = s.find("\033[")) != std::string::npos) {  // a terminal escape (the download's progress line)
     size_t k = e + 2;
@@ -358,7 +358,7 @@ std::string find_in_path(const std::string& name) {
 }
 
 int launch_agent(const std::string& name, int argc, char** argv, int first) {
-  const std::string help = "kapitsa " + name + " --help";
+  const std::string help = "dora " + name + " --help";
   std::string model, key;
   int port = 8000, ctx = 0, loops = 0;
   bool yes = false;
@@ -438,7 +438,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
         return fail(e.what(), 2);
       }
       if (want.id != run.model && want.name != run.model)
-        return fail("The Kapitsa on port " + std::to_string(port) + " serves " + run.model + ", not " + model +
+        return fail("The Dora on port " + std::to_string(port) + " serves " + run.model + ", not " + model +
                     ". Stop it, or pass --port to start " + model + " on another port.");
       ui::remember(want);
     }
@@ -447,17 +447,17 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
       ui::warning("The server on port " + std::to_string(port) + " is already running with a " + term::context(run.context) +
                   "-token context; --context " + asked + " applies to a server this command starts.");
     else if (ctx != 0 && ctx != run.context)
-      fprintf(stderr, "kapitsa: the server on port %d is already running with a %s-token context; --context %s applies to "
+      fprintf(stderr, "dora: the server on port %d is already running with a %s-token context; --context %s applies to "
               "a server this command starts.\n", port, term::context(run.context).c_str(), asked.c_str());
     if (loops > 0)
-      fprintf(stderr, "kapitsa: the server on port %d is already running; --loops %d applies to a server this command "
+      fprintf(stderr, "dora: the server on port %d is already running; --loops %d applies to a server this command "
               "starts.\n", port, loops);
   } else {
     // start one: the model (downloaded first, with its progress here), a context sized for agents, then `serve`
     EngineOptions opt;
     const size_t budget = default_mem_budget();
     if (ask) {
-      const auto pick = ui::pick_model(opt, budget, "kapitsa " + name, ctx);
+      const auto pick = ui::pick_model(opt, budget, "dora " + name, ctx);
       if (!pick) return 130;
       model = pick->model;  // as if --model named it
       ctx = pick->context;  // and --context
@@ -473,7 +473,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
         serve_model = hub::short_name(*ref.model, *ref.variant);
         const std::string say = ref.name + ", the model picked last (downloaded). --model picks another.";
         if (term::fancy()) ui::note(say);
-        else fprintf(stderr, "kapitsa: no --model given: %s\n", say.c_str());
+        else fprintf(stderr, "dora: no --model given: %s\n", say.c_str());
       } else if (model.empty()) {
         std::string w;
         if (!best_model(opt, budget, &ref, &w)) return fail(w);
@@ -518,7 +518,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
       const std::string say = "--context " + term::context(ctx) + " is more than " + serve_model +
                               " was trained for: it runs with " + term::context(limit) + ".";
       if (term::fancy()) ui::note(say);
-      else fprintf(stderr, "kapitsa: %s\n", say.c_str());
+      else fprintf(stderr, "dora: %s\n", say.c_str());
       ctx = limit;
     }
     if (const std::string p = port_problem("127.0.0.1", port); !p.empty()) return fail(p);
@@ -593,7 +593,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
           return 1;
         }
         if (tty) fprintf(stderr, "\r\033[K");
-        fprintf(stderr, "kapitsa: the server stopped while starting. The end of its log (%s):\n", hub::tilde(log).c_str());
+        fprintf(stderr, "dora: the server stopped while starting. The end of its log (%s):\n", hub::tilde(log).c_str());
         print_tail(log, 15);
         return 1;
       }
@@ -605,12 +605,12 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
       if (tui) {
         if (spinner) spinner->detail(term::clip(last_log_line(log), 60));
       } else if (tty) {
-        std::string line = "Starting Kapitsa (" + what + ") " + std::to_string(secs) + "s  " + last_log_line(log);
+        std::string line = "Starting Dora (" + what + ") " + std::to_string(secs) + "s  " + last_log_line(log);
         if (line.size() > 120) line.resize(120);
         fprintf(stderr, "\r\033[K%s", line.c_str());
       } else if (secs / 15 != shown) {
         shown = secs / 15;
-        fprintf(stderr, "Starting Kapitsa (%s) %ds: %s\n", what.c_str(), secs, last_log_line(log).c_str());
+        fprintf(stderr, "Starting Dora (%s) %ds: %s\n", what.c_str(), secs, last_log_line(log).c_str());
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
@@ -634,7 +634,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
     if (probe(port, key, &run, &why) != 1) {
       kill(server, SIGTERM);
       waitpid(server, nullptr, 0);
-      return fail("The server started but does not answer as Kapitsa: " + why);
+      return fail("The server started but does not answer as Dora: " + why);
     }
     // the models it switches to: the other downloaded ones it lists, each with the context it would load it with
     if (switching) {
@@ -701,16 +701,16 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
     } else if (server == 0) {
       const std::string dot = term::dim("  " + std::string(term::kDot) + "  "),
                         rest = dot + run.model + dot + term::context(run.context) + " context";
-      const std::string l = "Kapitsa on " + term::bold("http://127.0.0.1:" + std::to_string(port)) + rest + " " + term::dim("(already running)");
+      const std::string l = "Dora on " + term::bold("http://127.0.0.1:" + std::to_string(port)) + rest + " " + term::dim("(already running)");
       // in a narrow terminal: shorter
-      ui::ok(4 + term::width(l) <= term::columns() - 1 ? l : "Kapitsa already running on " + term::bold(":" + std::to_string(port)) + rest);
+      ui::ok(4 + term::width(l) <= term::columns() - 1 ? l : "Dora already running on " + term::bold(":" + std::to_string(port)) + rest);
       if (!service.empty()) ui::note(service_note);
     } else
       ui::note("http://127.0.0.1:" + std::to_string(port) + "  " + term::kDot + "  log " + hub::tilde(log));
     for (const auto& n : l.notes) ui::note(n);
     term::line("", stderr);
   } else {
-    fprintf(stderr, "Kapitsa: %s, %s-token context, http://127.0.0.1:%d (%s)\n", run.model.c_str(), ctxs, port,
+    fprintf(stderr, "Dora: %s, %s-token context, http://127.0.0.1:%d (%s)\n", run.model.c_str(), ctxs, port,
             server > 0 ? ("started for this session; log " + hub::tilde(log)).c_str() : "already running");
     if (!service.empty()) fprintf(stderr, "%s\n", service_note.c_str());
     for (const auto& n : l.notes) fprintf(stderr, "%s\n", n.c_str());
@@ -737,7 +737,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
     }
     sigprocmask(SIG_SETMASK, &old, nullptr);
     execve(ca[0], ca.data(), ce.data());
-    fprintf(stderr, "kapitsa: can't run %s: %s\n", ca[0], strerror(errno));
+    fprintf(stderr, "dora: can't run %s: %s\n", ca[0], strerror(errno));
     _exit(127);
   }
   // this process is now in the background: it hands the terminal back and forth without being stopped for it
@@ -804,7 +804,7 @@ int launch_agent(const std::string& name, int argc, char** argv, int first) {
         snprintf(b, sizeof b, " at %.0f tok/s", double(ss.out - ss.requests) / (ss.decode_ms / 1000)), l += b;
       l += dot;
     }
-    l += server > 0 ? "the server stopped" : "Kapitsa keeps running on :" + std::to_string(port);
+    l += server > 0 ? "the server stopped" : "Dora keeps running on :" + std::to_string(port);
     if (!service.empty()) l += term::dim(" (the Homebrew service: " + service + " stops it)");
     term::line("", stderr);
     ui::ok(l);

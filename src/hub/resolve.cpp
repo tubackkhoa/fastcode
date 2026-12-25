@@ -88,12 +88,13 @@ static std::string expand(const std::string& p) {
 }
 
 std::string home_dir() {
-  if (const char* h = getenv("KAPITSA_HOME"); h && *h) {
-    std::string d = expand(h);
-    while (d.size() > 1 && d.back() == '/') d.pop_back();
-    return d;
-  }
-  return user_home() + "/.cache/kapitsa";
+  for (const char* name : {"DORA_HOME", "KAPITSA_HOME"})  // (the second: scripts written for Kapitsa)
+    if (const char* h = getenv(name); h && *h) {
+      std::string d = expand(h);
+      while (d.size() > 1 && d.back() == '/') d.pop_back();
+      return d;
+    }
+  return user_home() + "/.cache/dora";
 }
 
 std::string models_dir() { return home_dir() + "/models"; }
@@ -214,13 +215,13 @@ static const Variant* combined_variant(std::string s, const CatalogModel** model
   }
   if (!known) return nullptr;
   if (!hit)
-    throw Error(path.substr(0, second) + " has no pack in folder \"" + folder + "\" that Kapitsa pins. Use a catalog name (" +
+    throw Error(path.substr(0, second) + " has no pack in folder \"" + folder + "\" that Dora pins. Use a catalog name (" +
                 choices() + ").");
   const Variant* v = find_variant_by_repo(hit->pinned_repo, "", model);
   if (!v) throw Error("internal: no catalog variant pins " + hit->pinned_repo);
   // the revision the variant downloads is the repo's own too, when the variant's repo is this one
   if (!rev.empty() && rev != hit->revision && !(lower(v->repo) == repo && rev == v->revision))
-    throw Error(s + ": Kapitsa pins this pack at " + hit->revision + ". Use the repo without a revision, or a catalog name.");
+    throw Error(s + ": Dora pins this pack at " + hit->revision + ". Use the repo without a revision, or a catalog name.");
   return v;
 }
 
@@ -243,7 +244,7 @@ ModelRef resolve(const std::string& arg0) {
   if (path_like) {
     const std::string p = expand(arg);
     if (!is_dir(p) && p.size() > 5 && strcasecmp(p.c_str() + p.size() - 5, ".gguf") == 0 && access(p.c_str(), R_OK) == 0)
-      throw Error(arg + " is a GGUF file: `kapitsa import " + arg + "` converts it into a model folder (kapitsa serve "
+      throw Error(arg + " is a GGUF file: `dora import " + arg + "` converts it into a model folder (dora serve "
                   "--model " + arg + " converts it on first use).");
     if (!is_dir(p)) throw Error("No folder at " + arg + ". A model is a folder, a name (" + choices() +
                                 ") or a Hugging Face repo (org/name).");

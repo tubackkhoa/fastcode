@@ -351,7 +351,7 @@ Ink2Config Inkling2::read_config(const std::string& dir) {
       c.core_end - c.core_start != 2 * c.block_sz || c.num_passes < 1 ||
       !(c.rms_eps > 0.0f && c.qk_clip > 0.0f && c.rel_clip > 0.0f && c.log_floor > 0.0f &&
         c.logit_softcap > 0.0f && std::isfinite(c.log_alpha) && std::isfinite(c.route_scale)))
-    cfg_error("%s: an Inkling-2 shape Kapitsa does not run (hidden %d, layers %d, heads %d/%d of %d, "
+    cfg_error("%s: an Inkling-2 shape Dora does not run (hidden %d, layers %d, heads %d/%d of %d, "
               "%d experts top-%d I=%d, gate_rank=%d, block=%d core=%d..%d, vocab=%d/%d)",
               dir.c_str(), c.hidden, c.num_layers, c.hq, c.hkv, c.head_dim, c.n_experts, c.top_k, c.moe_I,
               c.gate_rank, c.block_sz, c.core_start, c.core_end, c.vocab, c.vocab_padded);

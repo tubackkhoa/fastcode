@@ -271,7 +271,7 @@ void Qwen35::load_mtp(const std::string& dir) {
   const std::string p = mp + "mtp.layers.0.";
   const bool switch_mlp = w.has(p + "mlp.switch_mlp.gate_proj.weight");  // stacked experts, as the trunk's (MLX)
   if (cfg_.moe && !switch_mlp && !w.has(p + "mlp.experts.0.gate_proj.weight")) {
-    logi("%s", mtp_off_warning("its experts are not in a layout Kapitsa reads (fused Hugging Face experts?)").c_str());
+    logi("%s", mtp_off_warning("its experts are not in a layout Dora reads (fused Hugging Face experts?)").c_str());
     return;
   }
   double t0 = now_ms();

@@ -34,26 +34,26 @@ using update::Install;
 using update::Kind;
 
 const long long kDay = 24 * 3600;
-const char* const kHelpRef = "kapitsa update --help";
+const char* const kHelpRef = "dora update --help";
 
 const char* kHelp =
-    "kapitsa update [--check] [--version X.Y.Z] [--rollback] [--auto on|off]: updates Kapitsa to its latest release.\n\n"
+    "dora update [--check] [--version X.Y.Z] [--rollback] [--auto on|off]: updates Dora to its latest release.\n\n"
     "  --check            only say whether a newer release is out (exit 0: up to date, 100: one is, 1: can't tell)\n"
     "  --version X.Y.Z    install that release instead, an older one too\n"
     "  --rollback         go back to the version the last update replaced\n"
     "  --auto on|off      updates by themselves, on by default (below)\n\n"
-    "Installed with install.sh, or copied, kapitsa updates itself: it downloads the release from github.com, checks it\n"
+    "Installed with install.sh, or copied, dora updates itself: it downloads the release from github.com, checks it\n"
     "against the release's sha256, checks its code signature and its version, and puts it in place in one step. The\n"
     "version it replaced is kept for --rollback, as kapitsa.previous beside the license files (../share/kapitsa from\n"
     "the binary's folder). A release that carries them also installs kapitsa-systemone (Drex decision models,\n"
-    "docs/systemone.md) and kapitsa-drex-pointer beside the binary, the server only when it is signed as Kapitsa's.\n"
+    "docs/systemone.md) and kapitsa-drex-pointer beside the binary, the server only when it is signed as Dora's.\n"
     "Running servers keep the old version until they restart.\n"
-    "Installed with Homebrew, kapitsa update runs brew upgrade (nace-ai/tap/kapitsa or kapitsa). In an app such as Nace Agent, the\n"
+    "Installed with Homebrew, dora update runs brew upgrade (nace-ai/tap/kapitsa or kapitsa). In an app such as Nace Agent, the\n"
     "app updates it. Built from source, it says how: git pull, then cmake --build build.\n\n"
-    "Once a day a kapitsa command checks for a new release in the background, without slowing the command down, and\n"
-    "installs it where kapitsa updates itself; for Homebrew and source builds it only tells you, in a terminal. The\n"
+    "Once a day a dora command checks for a new release in the background, without slowing the command down, and\n"
+    "installs it where dora updates itself; for Homebrew and source builds it only tells you, in a terminal. The\n"
     "next run in a terminal says what happened. The check asks github.com alone and sends nothing about this Mac.\n"
-    "KAPITSA_NO_AUTO_UPDATE=1, kapitsa update --auto off or CI=true turn it off.\n";
+    "KAPITSA_NO_AUTO_UPDATE=1, dora update --auto off or CI=true turn it off.\n";
 
 bool in_ci() {
   const char* ci = getenv("CI");
@@ -86,9 +86,9 @@ std::string how(const Install& in) {
     case Kind::kHomebrew: return update::brew_command(in);
     case Kind::kSource: return update::source_command(in);
     case Kind::kApp: return "update the app";
-    case Kind::kStandalone: return update::unwritable(in).empty() ? "kapitsa update" : sudo_command(in);
+    case Kind::kStandalone: return update::unwritable(in).empty() ? "dora update" : sudo_command(in);
   }
-  return "kapitsa update";
+  return "dora update";
 }
 
 // Automatic updates only tell this kapitsa about a release (they don't install it)
@@ -111,13 +111,13 @@ void info(const std::string& styled, const std::string& plain) {
 }
 
 std::string app_message(const Install& in) {
-  return "This kapitsa is part of " + hub::tilde(in.app) + ", which keeps its own Kapitsa up to date: update the app.";
+  return "This dora is part of " + hub::tilde(in.app) + ", which keeps its own Dora up to date: update the app.";
 }
 std::string brew_message(const Install& in) {
-  return "This kapitsa is Homebrew's, so Homebrew updates it.\n  " + update::brew_command(in);
+  return "This dora is Homebrew's, so Homebrew updates it.\n  " + update::brew_command(in);
 }
 std::string source_message(const Install& in) {
-  return "This kapitsa is a build from source" + (in.source.empty() ? "" : " in " + hub::tilde(in.source)) +
+  return "This dora is a build from source" + (in.source.empty() ? "" : " in " + hub::tilde(in.source)) +
          ": update the source and build it again.\n  " + update::source_command(in);
 }
 
@@ -127,10 +127,10 @@ std::string failure_message(const update::Done& d, const Install& in, const std:
     case Failure::kNetwork: return "Can't download " + what + ": " + d.why + ". Nothing was changed.";
     case Failure::kRefused: return what + " was not installed: " + d.why + ". Nothing was changed.";
     case Failure::kBusy: return "Not now: " + d.why + ", and its binary must not change under it. Update after it ends.";
-    case Failure::kChanged: return d.why + ": nothing was replaced. Run the kapitsa there to update it.";
+    case Failure::kChanged: return d.why + ": nothing was replaced. Run the dora there to update it.";
     case Failure::kLocal:
       if (!update::unwritable(in).empty())
-        return "Can't write " + hub::tilde(update::unwritable(in)) + ", where this kapitsa is. Update it as the folder's "
+        return "Can't write " + hub::tilde(update::unwritable(in)) + ", where this dora is. Update it as the folder's "
                "owner:\n  " + sudo_command(in);
       return d.why + ".";
     case Failure::kNone: break;
@@ -150,24 +150,24 @@ int check(const Install& in) {
   const int cmp = update::compare(current(), update::Version::parse(L.version));
   int code = 0;
   if (cmp == 0) {
-    result("Kapitsa " + bold(kVersion) + " is up to date " + dim("(the latest release)"),
-           std::string("kapitsa ") + kVersion + " is up to date (the latest release).");
+    result("Dora " + bold(kVersion) + " is up to date " + dim("(the latest release)"),
+           std::string("dora ") + kVersion + " is up to date (the latest release).");
   } else if (cmp > 0) {
-    result("Kapitsa " + bold(kVersion) + " is up to date " + dim("(newer than the latest release, " + L.version + ")"),
-           std::string("kapitsa ") + kVersion + " is up to date (newer than the latest release, " + L.version + ").");
+    result("Dora " + bold(kVersion) + " is up to date " + dim("(newer than the latest release, " + L.version + ")"),
+           std::string("dora ") + kVersion + " is up to date (newer than the latest release, " + L.version + ").");
   } else {
     code = 100;
     if (term::fancy()) {
-      ui::ok("Kapitsa " + bold(L.version) + " is available " + dim(std::string("(this is ") + kVersion + ")"), true);
+      ui::ok("Dora " + bold(L.version) + " is available " + dim(std::string("(this is ") + kVersion + ")"), true);
       ui::note(how(in) + (in.kind == Kind::kStandalone && update::unwritable(in).empty() ? " installs it" : " updates it"), true);
     } else {
-      printf("kapitsa %s is available (this is %s). Update: %s\n", L.version.c_str(), kVersion, how(in).c_str());
+      printf("dora %s is available (this is %s). Update: %s\n", L.version.c_str(), kVersion, how(in).c_str());
     }
   }
   // what happens by itself
   std::string automatic;
   if (const std::string off = env_off(); !off.empty()) automatic = "Automatic updates are off (" + off + " is set).";
-  else if (!update::read_state().automatic) automatic = "Automatic updates are off (kapitsa update --auto on turns them on).";
+  else if (!update::read_state().automatic) automatic = "Automatic updates are off (dora update --auto on turns them on).";
   else if (notify_only(in)) automatic = "Automatic updates: a run in a terminal says when a release is out.";
   else automatic = "Automatic updates are on: a new release installs itself within a day.";
   info(automatic, automatic);
@@ -179,12 +179,12 @@ int check(const Install& in) {
 // Runs brew upgrade for a Homebrew install, in the terminal: its exit code
 int run_brew(const Install& in) {
   if (access(in.brew.c_str(), X_OK) != 0)
-    return fail("This kapitsa is Homebrew's, and there is no " + hub::tilde(in.brew) + " to update it with. Update it with "
+    return fail("This dora is Homebrew's, and there is no " + hub::tilde(in.brew) + " to update it with. Update it with "
                 "your brew:\n  " + update::brew_command(in));
   std::vector<std::string> args = {in.brew, "upgrade"};
   if (in.head) args.push_back("--fetch-HEAD");
   args.push_back(in.core ? "kapitsa" : "nace-ai/tap/kapitsa");
-  info("This kapitsa is Homebrew's: " + bold(update::brew_command(in)), "This kapitsa is Homebrew's: " + update::brew_command(in));
+  info("This dora is Homebrew's: " + bold(update::brew_command(in)), "This dora is Homebrew's: " + update::brew_command(in));
   fflush(stdout);
   std::vector<char*> a;
   for (auto& s : args) a.push_back(s.data());
@@ -216,7 +216,7 @@ int run_brew(const Install& in) {
 int install(const Install& in, const std::string& version, bool asked) {
   const std::string was = kVersion;
   if (const std::string w = update::unwritable(in); !w.empty())
-    return fail("Can't write " + hub::tilde(w) + ", where this kapitsa is. Update it as the folder's owner:\n  " +
+    return fail("Can't write " + hub::tilde(w) + ", where this dora is. Update it as the folder's owner:\n  " +
                 sudo_command(in));
   std::unique_ptr<term::Spinner> sp;
   if (term::live()) sp = std::make_unique<term::Spinner>("Updating to " + bold(version));
@@ -232,7 +232,7 @@ int install(const Install& in, const std::string& version, bool asked) {
       r.result = d.failure == Failure::kNetwork ? "network" : d.failure == Failure::kRefused ? "refused" : "error";
       r.why = d.why, r.notice = false;
     });
-    return fail(failure_message(d, in, "Kapitsa " + version));
+    return fail(failure_message(d, in, "Dora " + version));
   }
   // moving to an older release (asked for): automatic updates leave the one moved away from
   const bool down = update::compare(update::Version::parse(version), current()) < 0;
@@ -244,13 +244,13 @@ int install(const Install& in, const std::string& version, bool asked) {
   const std::string prev = hub::tilde(update::previous_path(in));
   if (term::fancy()) {
     ui::ok("Updated to " + bold(version) + dim(" (from " + was + ")  " + hub::tilde(in.path)), true);
-    ui::note("Running servers keep " + was + " until they restart  " + term::kDot + "  kapitsa update --rollback goes back", true);
+    ui::note("Running servers keep " + was + " until they restart  " + term::kDot + "  dora update --rollback goes back", true);
     if (!d.warning.empty()) ui::warning(d.warning);
   } else {
-    printf("Updated kapitsa %s -> %s: %s\n", was.c_str(), version.c_str(), in.path.c_str());
-    printf("Running servers keep %s until they restart. The previous version is kept in %s: kapitsa update --rollback "
+    printf("Updated dora %s -> %s: %s\n", was.c_str(), version.c_str(), in.path.c_str());
+    printf("Running servers keep %s until they restart. The previous version is kept in %s: dora update --rollback "
            "goes back to it.\n", was.c_str(), prev.c_str());
-    if (!d.warning.empty()) fprintf(stderr, "kapitsa: %s\n", d.warning.c_str());
+    if (!d.warning.empty()) fprintf(stderr, "dora: %s\n", d.warning.c_str());
   }
   return 0;
 }
@@ -258,13 +258,13 @@ int install(const Install& in, const std::string& version, bool asked) {
 int update_now(const Install& in, const std::string& version) {
   if (in.kind == Kind::kApp) return fail(app_message(in));
   if (!version.empty() && in.kind != Kind::kStandalone)
-    return fail(std::string("Only a kapitsa installed with install.sh (or copied) installs a given release. ") +
+    return fail(std::string("Only a dora installed with install.sh (or copied) installs a given release. ") +
                 (in.kind == Kind::kHomebrew ? "Homebrew installs the release its formula names:\n  " + update::brew_command(in)
                                             : "Check out that release's tag and build it:\n  " + update::source_command(in)));
   if (!version.empty()) {
     if (!update::valid_version(version)) usage_error("--version needs a release, e.g. " + std::string(kVersion), kHelpRef);
     if (version == kVersion) {
-      result("Kapitsa " + bold(version) + " is already installed", "kapitsa " + version + " is already installed.");
+      result("Dora " + bold(version) + " is already installed", "dora " + version + " is already installed.");
       return 0;
     }
     return install(in, version, true);
@@ -279,8 +279,8 @@ int update_now(const Install& in, const std::string& version) {
   if (!older_than(L.version)) {
     const bool newer = update::compare(current(), update::Version::parse(L.version)) > 0;
     const std::string what = newer ? "newer than the latest release, " + L.version : "the latest release";
-    result("Kapitsa " + bold(kVersion) + " is up to date " + dim("(" + what + ")"),
-           std::string("kapitsa ") + kVersion + " is up to date (" + what + ").");
+    result("Dora " + bold(kVersion) + " is up to date " + dim("(" + what + ")"),
+           std::string("dora ") + kVersion + " is up to date (" + what + ").");
     if (in.kind == Kind::kSource)
       info("A build from source follows main: " + update::source_command(in),
            "A build from source follows main: " + update::source_command(in));
@@ -292,7 +292,7 @@ int update_now(const Install& in, const std::string& version) {
   }
   switch (in.kind) {
     case Kind::kHomebrew: return at_terminal() ? run_brew(in) : fail(brew_message(in));
-    case Kind::kSource: return fail("Kapitsa " + L.version + " is out. " + source_message(in));
+    case Kind::kSource: return fail("Dora " + L.version + " is out. " + source_message(in));
     case Kind::kApp: return fail(app_message(in));
     case Kind::kStandalone: break;
   }
@@ -303,13 +303,13 @@ int update_now(const Install& in, const std::string& version) {
 
 int roll_back(const Install& in) {
   if (in.kind == Kind::kApp) return fail(app_message(in));
-  if (in.kind == Kind::kHomebrew) return fail("This kapitsa is Homebrew's, which keeps no previous version to go back to.");
-  if (in.kind == Kind::kSource) return fail("This kapitsa is a build from source: check out the commit you want and build it.");
+  if (in.kind == Kind::kHomebrew) return fail("This dora is Homebrew's, which keeps no previous version to go back to.");
+  if (in.kind == Kind::kSource) return fail("This dora is a build from source: check out the commit you want and build it.");
   std::string v;
   const update::Done d = update::rollback(in, &v);
   if (d.failure != Failure::kNone) {
     if (d.failure == Failure::kLocal && update::unwritable(in).empty())
-      return fail(d.why + ". kapitsa update --version X.Y.Z installs a given release.");
+      return fail(d.why + ". dora update --version X.Y.Z installs a given release.");
     return fail(failure_message(d, in, "The previous version"));
   }
   const std::string was = kVersion;
@@ -324,8 +324,8 @@ int roll_back(const Install& in) {
     ui::note("Running servers keep " + was + " until they restart" +
              (back ? "  " + std::string(term::kDot) + "  automatic updates skip " + was : std::string()), true);
   } else {
-    printf("Rolled kapitsa back %s -> %s: %s\n", was.c_str(), v.c_str(), in.path.c_str());
-    printf("Running servers keep %s until they restart.%s kapitsa update --rollback again returns to %s.\n", was.c_str(),
+    printf("Rolled dora back %s -> %s: %s\n", was.c_str(), v.c_str(), in.path.c_str());
+    printf("Running servers keep %s until they restart.%s dora update --rollback again returns to %s.\n", was.c_str(),
            back ? (" Automatic updates skip " + was + " from now on.").c_str() : "", was.c_str());
   }
   return 0;
@@ -340,9 +340,9 @@ int set_auto(const Install& in, bool on) {
   result(what, what + ".");
   std::string more;
   if (const std::string off = env_off(); on && !off.empty()) more = off + " is set, which keeps them off here.";
-  else if (!on) more = "kapitsa update updates by hand; kapitsa update --auto on turns them on again.";
-  else if (in.kind == Kind::kApp) more = "This kapitsa is part of an app, which updates it.";
-  else if (notify_only(in)) more = "For this kapitsa a run in a terminal says when a release is out: " + how(in) + ".";
+  else if (!on) more = "dora update updates by hand; dora update --auto on turns them on again.";
+  else if (in.kind == Kind::kApp) more = "This dora is part of an app, which updates it.";
+  else if (notify_only(in)) more = "For this dora a run in a terminal says when a release is out: " + how(in) + ".";
   else more = "A new release installs itself within a day; the next run in a terminal says so.";
   info(more, more);
   return 0;
@@ -446,24 +446,28 @@ void spawn_background(const std::string& self) {
 void show_notice(const update::Record& r, const Install& in) {
   if (r.result == "updated") {
     if (r.to != kVersion) return;  // this binary is not the one installed then
-    ui::ok("Updated Kapitsa to " + bold(r.to) + dim(" (from " + r.from + ")") + "; restart running servers to use it");
+    ui::ok("Updated Dora to " + bold(r.to) + dim(" (from " + r.from + ")") + "; restart running servers to use it");
   } else if (r.result == "available") {
     if (!older_than(r.latest)) return;
     // the command whole (a note wraps long text at any character): on a line of its own when it does not fit
-    const std::string head = "Kapitsa " + r.latest + " is available:", cmd = how(in);
+    const std::string head = "Dora " + r.latest + " is available:", cmd = how(in);
     if (term::width(head + " " + cmd) <= std::max(30, std::min(term::columns(), 100) - 5)) return ui::note(head + " " + cmd);
     ui::note(head);
     term::line("    " + dim(cmd), stderr);
   } else if (r.result == "refused" || r.result == "error") {
     if (!r.latest.empty() && !older_than(r.latest)) return;
-    ui::warning((r.latest.empty() ? std::string("Kapitsa can't check for updates") : "Kapitsa " + r.latest + " was not installed") +
-                ": " + r.why + (r.latest.empty() ? "" : "; kapitsa update tries again"));
+    ui::warning((r.latest.empty() ? std::string("Dora can't check for updates") : "Dora " + r.latest + " was not installed") +
+                ": " + r.why + (r.latest.empty() ? "" : "; dora update tries again"));
   }
 }
 
 }  // namespace
 
-int run_update(int argc, char** argv, int first) {
+int run_update(int, char**, int) {
+  return fail("Dora is a local fork and does not update itself: Kapitsa's releases would replace it. To take in a new\n"
+              "release, run git fetch upstream --tags in the source folder, merge the tag and build again.");
+}
+[[maybe_unused]] static int run_update_upstream(int argc, char** argv, int first) {
   bool check_only = false, roll = false, bg = false;
   std::string version, autov;
   for (int i = first; i < argc; ++i) {
@@ -502,6 +506,10 @@ int run_update(int argc, char** argv, int first) {
 }
 
 void auto_update(int argc, char** argv) {
+  // Dora is a local fork of Kapitsa: the releases this updater installs are Kapitsa's and would replace it
+  (void)argc, (void)argv;
+}
+[[maybe_unused]] static void auto_update_upstream(int argc, char** argv) {
   // a command, not help, the version or the update itself; never a benchmark (its numbers come from one binary, with
   // nothing else running)
   if (argc < 2) return;

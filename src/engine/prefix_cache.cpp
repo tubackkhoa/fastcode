@@ -408,7 +408,7 @@ bool Store::open(const Options& o, std::string* why) {
       close(fd);
       if (errno != EWOULDBLOCK) return *why = "cannot lock " + lp + ": " + strerror(errno), false;
       if (now_ms() - t0 > o.lock_wait_s * 1000 || (o.cancel && o.cancel->load()))
-        return *why = "another Kapitsa server is using " + dir_, false;
+        return *why = "another Dora server is using " + dir_, false;
       if (!said) logi("SSD prefix cache: another server holds %s; waiting up to %.0f s for it", dir_.c_str(), o.lock_wait_s);
       said = true;
       usleep(100 * 1000);

@@ -460,7 +460,7 @@ void Engine::disk_start() {
   const std::string mode = dfl_ ? "DFlash2 drafter (" + std::to_string(dfl_->bits()) + "-bit), its context ring"
                            : spec_ ? std::string("MTP head: its KV rows and gathered draft rows")
                                    : std::string("no drafter");
-  d->about = "Kapitsa SSD prefix cache, state format " + std::to_string(dc::kStateFormat) +
+  d->about = "Dora SSD prefix cache, state format " + std::to_string(dc::kStateFormat) +
              " (src/engine/engine_disk.cpp)\nmodel: " + opts_.model_dir + "\n" +
              dc::folder_id(opts_.model_dir) + "states: " + fmt + "\ndecoding: " + mode + "\n" +
              (dfl_ ? "drafter: " + dfl_dir_ + "\n" + dc::folder_id(dfl_dir_) : std::string()) +

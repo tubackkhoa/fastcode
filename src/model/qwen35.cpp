@@ -108,7 +108,7 @@ std::string unsupported_quantization(const std::string& model_dir) {
   }
   return "its config.json quantizes " + std::to_string(modules) + (modules == 1 ? " module" : " modules") + " in " +
          formats + " (" + first + (modules > 1 ? ", ..." : "") +
-         "), a format Kapitsa has no kernels for. It runs MLX affine weights in bf16, 3/4/5/6/8-bit group 64 and 4-bit "
+         "), a format Dora has no kernels for. It runs MLX affine weights in bf16, 3/4/5/6/8-bit group 64 and 4-bit "
          "group 32 (and 5/8-bit group 128 with bf16 scales). Use a pack in one of those.";
 }
 
@@ -140,7 +140,7 @@ std::string unreadable_mtp_format(const std::string& model_dir) {
     if (!n++) first = key + " is " + what;
   }
   if (!n) return "";
-  return first + ", a format Kapitsa has no kernels for" + (n > 1 ? " (" + std::to_string(n - 1) + " more MTP modules too)" : "");
+  return first + ", a format Dora has no kernels for" + (n > 1 ? " (" + std::to_string(n - 1) + " more MTP modules too)" : "");
 }
 
 std::string mtp_off_warning(const std::string& reason) {
@@ -820,7 +820,7 @@ QLinear Qwen35::qlin(const std::string& name, bool required, bool q20_ok, const 
       const std::string fmt = expert_quant_.value("format", std::string());
       const std::string cb = expert_quant_.value("codebook", std::string());
       if (fmt != "exl3" || cb != "mcg")
-        fatal("%s: EXL3 experts with config.json's expert_quant format \"%s\", codebook \"%s\": Kapitsa decodes the "
+        fatal("%s: EXL3 experts with config.json's expert_quant format \"%s\", codebook \"%s\": Dora decodes the "
               "MCG codebook (format exl3; beamster/Qwen3.8-Flash-Next-Sushi-2bpw and -4bpw), not the STQ codebooks "
               "(std1, spec1, pair1)", full.c_str(), fmt.c_str(), cb.c_str());
       const Tensor *suh = ws.find(full + ".suh"), *svh = ws.find(full + ".svh");
@@ -904,7 +904,7 @@ QLinear Qwen35::qlin(const std::string& name, bool required, bool q20_ok, const 
     return L;
   }
   if (mode != "affine")
-    fatal("%s: MLX \"%s\" quantization is not supported; Kapitsa runs MLX affine quantizations (2-8 bits) and bf16",
+    fatal("%s: MLX \"%s\" quantization is not supported; Dora runs MLX affine quantizations (2-8 bits) and bf16",
           full.c_str(), mode.c_str());
   if (!L.s || !L.b) fatal("%s: scales without biases (not an MLX affine quantization)", full.c_str());
   // The kernels read scales and biases as bf16: an f16 / f32 pack (a community MTP pack, from an f16 export) gets bf16 copies (before
@@ -1138,6 +1138,7 @@ Qwen35::Qwen35(const std::string& dir, int prefill_chunk) : dir_(dir), tmax_(pre
 
   if (!getenv("NI_NO_MTP")) load_mtp(dir);
   load_v8_packed_coeff();
+  build_lr_head();
   Gpu::get().make_resident(ws_.buffers());
   Gpu::get().make_resident(owned_bufs_);  // converted / copied tensors (bf16 copies, test transforms, MTP head)
   alloc_state();
@@ -1385,6 +1386,10 @@ Qwen35::MemPlan Qwen35::plan(const std::string& dir, int chunk, bool rows16) {
     m.weights += st_bytes(dir + "/" + f, false, share, &m.decode_bytes, &lm_head, &metas, 4, packed);
     if ((f == "mtp.safetensors" || !sidecar) && !getenv("NI_NO_MTP"))
       m.mtp += st_bytes(dir + "/" + f, true, -1, nullptr, nullptr, nullptr, mtp_head_bits(c.moe));
+  }
+  if (const size_t r = size_t(std::max(0, lr_head_request(c)))) {  // build_lr_head: two 4-bit factors, ids, logits
+    const size_t V = size_t(c.vocab), H = size_t(c.hidden);
+    m.weights += (V + H) * r / 2 + (V + H) * (r / 64) * 4 + V * 4 + 8 * V * 4 + 8 * r * 4;
   }
   has_mtp = m.mtp > 0;
   m.dense = !c.moe;
@@ -2143,9 +2148,9 @@ void Qwen35::check_formats() const {
     }
     if (first >= 0) {
       const Layer& L = layers_[size_t(first)];
-      fatal("layer %d: the dense MLP's gate_proj is %s and its up_proj %s (%d of the %zu layers mix them). Kapitsa does "
+      fatal("layer %d: the dense MLP's gate_proj is %s and its up_proj %s (%d of the %zu layers mix them). Dora does "
             "not run a dense MLP whose gate and up differ in format yet: use a conversion that quantizes both alike "
-            "(kapitsa --help lists the catalog's)",
+            "(dora --help lists the catalog's)",
             first, L.mg.name().c_str(), L.mu.name().c_str(), n, layers_.size());
     }
   }

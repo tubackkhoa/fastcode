@@ -395,8 +395,8 @@ Engine::Engine(const EngineOptions& o) : opts_(o) {
                    budget_ ? budget_ : default_mem_budget());  // the budget its group-world charge is planned at
     const size_t rws = Gpu::get().recommended_working_set();
     if (need.weights > budget_)  // nothing but a smaller variant helps: say so before the itemized message
-      fatal("%s does not fit this Mac: its weights alone (%.1f GB, %s) exceed the GPU memory Kapitsa may use here "
-            "(%.1f GB of Metal's %.1f GB working set). Use a quantized variant of the model (`kapitsa list` shows each "
+      fatal("%s does not fit this Mac: its weights alone (%.1f GB, %s) exceed the GPU memory Dora may use here "
+            "(%.1f GB of Metal's %.1f GB working set). Use a quantized variant of the model (`dora list` shows each "
             "model's variants; 8-bit and 6-bit weights are about 1/2 and 2/5 of bf16) or a Mac with more memory.",
             opts_.model_dir.c_str(), need.weights / 1e9, need.formats.c_str(), budget_ / 1e9, rws / 1e9);
     if (need.bytes > budget_)
@@ -951,13 +951,13 @@ std::string unsupported_model(const std::string& model_dir) {
   if (qwen_layout(j) == QwenLayout::qwen35) return family();
   if (mt.empty() && tt.empty() && t.contains("linear_num_value_heads") && t.contains("num_hidden_layers"))
     return family();
-  const std::string runs = " Kapitsa runs the Qwen3.5 family (Qwen3.5, 3.6 and 3.8: qwen3_5, qwen3_5_moe), "
+  const std::string runs = " Dora runs the Qwen3.5 family (Qwen3.5, 3.6 and 3.8: qwen3_5, qwen3_5_moe), "
                            "Qwen3.8-Flash-Next (qwen4_exp), NVIDIA's Nemotron-H (nemotron_h: Nemotron Nano, Nemotron 3.5), "
                            "Nemotron Labs Dory (dory), Recursive's Flint (flint), DiffuSpace's Clover (clover_moe) and "
                            "Thinking Machines' Inkling-2 (inkling2_loop).";
   const std::string what = !mt.empty() ? mt : tt;
-  if (what.empty()) return model_dir + " is not a model Kapitsa runs: its config.json names no model_type." + runs;
-  return model_dir + " is a " + what + " model (its config.json's model_type), an architecture Kapitsa does not run." +
+  if (what.empty()) return model_dir + " is not a model Dora runs: its config.json names no model_type." + runs;
+  return model_dir + " is a " + what + " model (its config.json's model_type), an architecture Dora does not run." +
          runs;
 }
 
@@ -3418,7 +3418,7 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
     const int fit = kvgrow::fit(s.cap, per, model_->kv_grow_held(s), budget_ > used ? budget_ - used : 0);
     res.finish_reason = "error";
     res.error = "insufficient memory: a " + std::to_string(n) + "-token prompt needs more KV cache than this Mac's "
-                "memory budget for Kapitsa holds for this conversation now (" + std::to_string(fit) + " tokens)";
+                "memory budget for Dora holds for this conversation now (" + std::to_string(fit) + " tokens)";
     res.prompt_limit = std::max(0, std::min(s.limit, fit / 256 * 256) - 32);
     res.memory_limit = true;
     logi("chat: refused a %d-token prompt on slot %d: its KV cache holds %d positions and can grow to %d in the "

@@ -15,7 +15,7 @@ Profile profile(Profile fallback) {
     if (!v || !*v) return std::nullopt;
     if (!strcmp(v, "precise")) return Profile::kPrecise;
     if (!strcmp(v, "fast")) return Profile::kFast;
-    fprintf(stderr, "[kapitsa] KAPITSA_PROFILE=%s: not fast or precise; running precise\n", v);
+    fprintf(stderr, "[dora] KAPITSA_PROFILE=%s: not fast or precise; running precise\n", v);
     return Profile::kPrecise;
   }();
   return override.value_or(fallback);

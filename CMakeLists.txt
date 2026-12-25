@@ -295,9 +295,12 @@ add_executable(kapitsa ${CMAKE_SOURCE_DIR}/src/server/main.cpp ${CMAKE_SOURCE_DI
 target_include_directories(kapitsa PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(kapitsa PRIVATE naceinfer "-framework CoreFoundation")
 target_compile_definitions(kapitsa PRIVATE KAPITSA_VERSION="${KAPITSA_VERSION}" KAPITSA_GIT="${KAPITSA_GIT}")
+# Dora: the binary's name in this fork (build/kapitsa stays as a symlink for the tests and tools)
+set_target_properties(kapitsa PROPERTIES OUTPUT_NAME dora)
 add_custom_command(TARGET kapitsa POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E rm -f ${CMAKE_BINARY_DIR}/nace-infer-server
-  COMMAND ${CMAKE_COMMAND} -E create_symlink kapitsa ${CMAKE_BINARY_DIR}/nace-infer-server)
+  COMMAND ${CMAKE_COMMAND} -E create_symlink dora ${CMAKE_BINARY_DIR}/nace-infer-server
+  COMMAND ${CMAKE_COMMAND} -E create_symlink dora ${CMAKE_BINARY_DIR}/kapitsa)
 
 add_executable(systemone_codes_driver EXCLUDE_FROM_ALL
   tests/systemone_codes_driver.cpp src/systemone/systemone.cpp src/tokenizer/tokenizer.cpp)

@@ -100,7 +100,7 @@ Buffer Vision::embeddings(Prepared& p, const Source& src, const std::function<bo
     evict(0);  // embeddings of earlier requests first
     if (!make_room(need))
       throw Error("insufficient memory for the image: encoding it takes " + std::to_string(need / 1048576) +
-                  " MB of GPU memory (the encoder's weights and scratch) beyond the KV cache Kapitsa holds within its "
+                  " MB of GPU memory (the encoder's weights and scratch) beyond the KV cache Dora holds within its "
                   "memory budget");
   }
   if (!enc_->loaded()) {

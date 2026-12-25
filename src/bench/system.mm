@@ -487,7 +487,7 @@ std::vector<int> other_kapitsas(int except) {
   const int self = getpid();
   for (const auto& p : all_procs()) {
     if (p.pid == self || p.pid == except || p.pid <= 0) continue;
-    if (p.comm == "kapitsa" || p.comm.rfind("nace-infer", 0) == 0) out.push_back(p.pid);
+    if (p.comm == "kapitsa" || p.comm == "dora" || p.comm.rfind("nace-infer", 0) == 0) out.push_back(p.pid);
   }
   return out;
 }

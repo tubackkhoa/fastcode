@@ -117,7 +117,7 @@ inline void log_to_sink(LogSink s, int level, const char* fmt, va_list ap) {
   if (LogSink s = log_sink()) {
     log_to_sink(s, 0, fmt, ap);
   } else {
-    fprintf(stderr, "[kapitsa] fatal: ");
+    fprintf(stderr, "[dora] fatal: ");
     vfprintf(stderr, fmt, ap);
     fprintf(stderr, "\n");
   }
@@ -136,7 +136,7 @@ __attribute__((format(printf, 1, 2))) inline void logi(const char* fmt, ...) {
     va_end(ap);
     return;
   }
-  fprintf(stderr, "[kapitsa] ");
+  fprintf(stderr, "[dora] ");
   vfprintf(stderr, fmt, ap);
   fprintf(stderr, "\n");
   va_end(ap);
@@ -151,7 +151,7 @@ __attribute__((format(printf, 1, 2))) inline void logd(const char* fmt, ...) {
     va_end(ap);
     return;
   }
-  fprintf(stderr, "[kapitsa] ");
+  fprintf(stderr, "[dora] ");
   vfprintf(stderr, fmt, ap);
   fprintf(stderr, "\n");
   va_end(ap);

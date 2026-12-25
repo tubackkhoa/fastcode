@@ -88,7 +88,7 @@ void serve_head(Share& sh, const ModelIdentity& identity, int up, const std::str
   size_t xb = 0, yb = 0, ib = 0;
   std::string err;
   if (h.flags & kFail) err = "-";  // an earlier stage refused: passed on as it is
-  else if (hello["proto"] != kPipeProto) err = o.name + ": another version of Kapitsa (update both Macs)";
+  else if (hello["proto"] != kPipeProto) err = o.name + ": another version of Dora (update both Macs)";
   else if (!identity.unchanged(o.model_dir)) err = changed;
   else if (hello["digest"] != identity.digest())
     err = o.name + ": its model files differ from the head's (the same model and variant on both Macs)";
@@ -282,12 +282,12 @@ void run_stage(const StageOptions& o) {
   std::string why;
   if (o.status) o.status("hashing model files in " + o.model_dir);
   const auto identity = ModelIdentity::read(o.model_dir, &why);
-  if (!identity) fatal("kapitsa stage: %s", why.c_str());
+  if (!identity) fatal("dora stage: %s", why.c_str());
   Share sh;
-  if (o.lo >= 0 && !load_share(sh, o, o.lo, o.hi, &why)) fatal("kapitsa stage: %s", why.c_str());
-  if (!identity->unchanged(o.model_dir)) fatal("kapitsa stage: split model files changed at startup");
+  if (o.lo >= 0 && !load_share(sh, o, o.lo, o.hi, &why)) fatal("dora stage: %s", why.c_str());
+  if (!identity->unchanged(o.model_dir)) fatal("dora stage: split model files changed at startup");
   const int lfd = listen_on(o.host, o.port, &why);
-  if (lfd < 0) fatal("kapitsa stage: %s", why.c_str());
+  if (lfd < 0) fatal("dora stage: %s", why.c_str());
   const int port = bound_port(lfd);
   if (o.listening) o.listening(port);
   if (o.status)

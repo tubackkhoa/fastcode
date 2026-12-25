@@ -92,11 +92,11 @@ std::vector<std::string> qwen4_unsupported(const json& c) {
   const json& t = text_of(c);
   const std::string mt = type_of(c), tt = type_of(t);
   if (const QwenType* row = (&t == &c) ? qwen4exp_text_row(mt) : nullptr)
-    v.push_back("model_type " + mt + " without a text_config: Kapitsa loads Qwen3.8-Flash-Next's config.json "
+    v.push_back("model_type " + mt + " without a text_config: Dora loads Qwen3.8-Flash-Next's config.json "
                 "(model_type " + std::string(row->model_type) + ", or its text settings in a text_config)");
   else if (qwen_layout(c) != QwenLayout::qwen4exp)
     v.push_back("model_type " + (mt.empty() ? tt : mt) +
-                ": Kapitsa runs Qwen 4's Flash-Next layout (qwen4_exp, qwen4_moe), and a new one once its "
+                ": Dora runs Qwen 4's Flash-Next layout (qwen4_exp, qwen4_moe), and a new one once its "
                 "differences are read");
   // what model/qwen4_exp.cpp's load() and its kernels (qwen4.metal) take
   const long long hidden = num(t, "hidden_size", 0);
@@ -249,8 +249,8 @@ std::string qwen4_refusal(const json& c, const std::string& what) {
   if (type.empty()) type = type_of(t);
   std::string m = what + " is a " + type +
                   (qwen_layout(c) == QwenLayout::qwen4exp || qwen4exp_text_row(type) != nullptr
-                       ? " model with settings Kapitsa's Qwen3.8-Flash-Next path does not run: "
-                       : " model (Qwen 4), which Kapitsa does not run yet: ");
+                       ? " model with settings Dora's Qwen3.8-Flash-Next path does not run: "
+                       : " model (Qwen 4), which Dora does not run yet: ");
   for (size_t i = 0; i < v.size(); ++i) m += (i ? "; " : "") + v[i];
   m += ".";
   const std::vector<std::string> u = qwen4_unapplied(c);

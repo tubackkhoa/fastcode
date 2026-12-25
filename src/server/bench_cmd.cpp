@@ -65,9 +65,9 @@ using term::dim;
 namespace {
 
 const char* kHelp =
-    "kapitsa bench [--model MODEL] [--ctx TOKENS] [--prefill-chunk N] [--dflash MODE] [--quick] [--json] [--submit]\n"
+    "dora bench [--model MODEL] [--ctx TOKENS] [--prefill-chunk N] [--dflash MODE] [--quick] [--json] [--submit]\n"
     "              [--out FILE]\n\n"
-    "Benchmarks Kapitsa on this Mac with the protocol of its published benchmarks (bench/harness): writing speed\n"
+    "Benchmarks Dora on this Mac with the protocol of its published benchmarks (bench/harness): writing speed\n"
     "(512-token coding answers at temperature 0.6, Flint's at 1.0, and greedy, median of 5 runs each), reading a 4K-\n"
     "and a 16K-token prompt, the time to the first token of a follow-up in each conversation, peak memory and tool\n"
     "calls. It starts the model's server for the run and measures it over the local API, as the harness does, and\n"
@@ -89,9 +89,9 @@ const char* kHelp =
     "                  from your fork with your gh login (it needs gh, logged in)\n"
     "  --dry-run       with --submit: print what it would send, the gh commands and the pull request; nothing is sent\n"
     "  --yes           don't ask which model to run: the best for this Mac (submitting still asks)\n\n"
-    "  kapitsa bench submit [FILE] [--dry-run]   submit a saved result (default: the newest)\n"
-    "  kapitsa bench compare [--model M] ...      Kapitsa against the other engines installed here, one table\n"
-    "                                            (kapitsa bench compare --help)\n\n"
+    "  dora bench submit [FILE] [--dry-run]   submit a saved result (default: the newest)\n"
+    "  dora bench compare [--model M] ...      Dora against the other engines installed here, one table\n"
+    "                                            (dora bench compare --help)\n\n"
     "Community results, and how they are checked: https://github.com/nace-ai/kapitsa/blob/main/bench/community\n";
 
 volatile sig_atomic_t g_stop = 0;    // a stop signal
@@ -152,7 +152,7 @@ std::string last_line(const std::string& path) {
   while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
   const size_t a = s.find_last_of("\n\r");
   if (a != std::string::npos) s = s.substr(a + 1);
-  if (s.rfind("[kapitsa] ", 0) == 0) s = s.substr(10);
+  if (s.rfind("[dora] ", 0) == 0) s = s.substr(7);
   return s;
 }
 
@@ -386,6 +386,10 @@ void stop_server(Server& s) {
 }
 
 // ---------------------------------------------------------------- submitting
+// Kapitsa's community results compare Macs on one engine: a modified one's numbers do not belong there
+static std::string not_submittable(const ojson&) {
+  return "Dora is a modified engine: its results are not submitted to Kapitsa's community benchmarks.";
+}
 
 std::string pretty(const ojson& j) { return j.dump(2) + "\n"; }
 
@@ -429,7 +433,7 @@ std::string output_path(const ojson& result, const std::string& requested) {
 
 // A no: the result stays where it was saved
 int not_sent(const std::string& file) {
-  term::line("  " + dim("Not sent. kapitsa bench submit " + hub::tilde(file) + " sends it later."), stderr);
+  term::line("  " + dim("Not sent. dora bench submit " + hub::tilde(file) + " sends it later."), stderr);
   return 0;
 }
 
@@ -438,7 +442,7 @@ int not_sent(const std::string& file) {
 // says how to get gh, or how to open the pull request by hand. `offered` is the question at the end of a run, where a
 // Mac without gh is not an error.
 int submit(const ojson& result, const std::string& content, const std::string& file, bool dry, bool offered = false) {
-  if (const std::string why = submit_problem(result); !why.empty()) return fail(why);
+  if (const std::string why = not_submittable(result); !why.empty()) return fail(why);
   const std::string repo = target_repo();
   const GhStatus gh = gh_status();
   if (!gh.logged_in) {
@@ -455,7 +459,7 @@ int submit(const ojson& result, const std::string& content, const std::string& f
     }
     const std::string how = std::string("Results are added as a pull request from your fork, and ") + why + ". " +
                             (gh.installed ? "Log in with gh auth login" : "Install it (brew install gh), log in with gh auth login") +
-                            ", then kapitsa bench submit " + hub::tilde(file) + ". Or by hand: fork " + repo + ", add " +
+                            ", then dora bench submit " + hub::tilde(file) + ". Or by hand: fork " + repo + ", add " +
                             hub::tilde(file) + " as " + plan.path + " and open a pull request.";
     if (offered) {
       term::line("  " + dim(how), stderr);
@@ -472,7 +476,7 @@ int submit(const ojson& result, const std::string& content, const std::string& f
            plan.body.c_str());
     return 0;
   }
-  if (!can_confirm()) return fail("Submitting asks first, at a terminal. Run it in one: kapitsa bench submit FILE");
+  if (!can_confirm()) return fail("Submitting asks first, at a terminal. Run it in one: dora bench submit FILE");
   if (!ask_yes("  Add it to the community results? It opens a pull request on " + repo + " as @" + gh.login + "."))
     return not_sent(file);
   try {
@@ -486,7 +490,7 @@ int submit(const ojson& result, const std::string& content, const std::string& f
     else fprintf(stderr, "Pull request opened: %s\n", url.c_str());
     return 0;
   } catch (const std::exception& e) {
-    return fail(std::string(e.what()) + " Nothing else was changed; kapitsa bench submit FILE tries again.");
+    return fail(std::string(e.what()) + " Nothing else was changed; dora bench submit FILE tries again.");
   }
 }
 
@@ -514,21 +518,21 @@ int submit_saved(const std::vector<std::string>& args) {
   for (const auto& a : args) {
     if (a == "--dry-run") dry = true;
     else if (a == "--help" || a == "-h") {
-      printf("kapitsa bench submit [FILE] [--dry-run]: adds a saved kapitsa bench result to the community results (default:\n"
+      printf("dora bench submit [FILE] [--dry-run]: adds a saved dora bench result to the community results (default:\n"
              "the newest in %s). It shows the result and asks once (Enter is yes); --dry-run shows what it would send.\n",
              hub::tilde(bench_dir()).c_str());
       return 0;
-    } else if (!a.empty() && a[0] == '-') usage_error("unknown option " + a, "kapitsa bench --help");
+    } else if (!a.empty() && a[0] == '-') usage_error("unknown option " + a, "dora bench --help");
     else file = expand_home(a);
   }
   if (file.empty()) file = newest_result();
-  if (file.empty()) return fail("No saved result in " + hub::tilde(bench_dir()) + ". Run kapitsa bench first, or name the file.", 2);
+  if (file.empty()) return fail("No saved result in " + hub::tilde(bench_dir()) + ". Run dora bench first, or name the file.", 2);
   const std::string content = read_file(file);
   const ojson r = ojson::parse(content, nullptr, false);
-  if (content.empty() || r.is_discarded() || !r.is_object()) return fail(file + " is not a kapitsa bench result.", 2);
+  if (content.empty() || r.is_discarded() || !r.is_object()) return fail(file + " is not a dora bench result.", 2);
   g_tui = term::fancy();
   // what it sends, as the run showed it
-  if (!dry && submit_problem(r).empty()) {
+  if (!dry && not_submittable(r).empty()) {
     if (g_tui) print_summary(r, "");
     else fprintf(stderr, "%s\n%s", result_title(r).c_str(), result_markdown(r).c_str());
   }
@@ -708,9 +712,9 @@ int run(const Options& o) {
       return fail(e.what(), 2);
     }
   }
-  if (g_tui) term::line("\n  " + term::badge(" kapitsa ") + "  " + dim(std::string(KAPITSA_VERSION) + "  " + term::kDot + "  bench"));
+  if (g_tui) term::line("\n  " + term::badge(" dora ") + "  " + dim(std::string(KAPITSA_VERSION) + "  " + term::kDot + "  bench"));
   if (model.empty() && !o.json && ui::can_prompt(o.yes)) {
-    const auto pick = ui::pick_model(eo, budget, "kapitsa bench", 0, false);  // the benchmark runs its own context
+    const auto pick = ui::pick_model(eo, budget, "dora bench", 0, false);  // the benchmark runs its own context
     if (!pick) return 130;
     model = pick->model;
   }
@@ -750,7 +754,7 @@ int run(const Options& o) {
   if (ref.kind == hub::ModelRef::kLocal) {
     struct stat st;
     if (stat((ref.dir + "/config.json").c_str(), &st) != 0)
-      return fail(ref.dir + " has no config.json. --model takes a model folder, a model name (kapitsa --help) or a Hugging Face repo.", 2);
+      return fail(ref.dir + " has no config.json. --model takes a model folder, a model name (dora --help) or a Hugging Face repo.", 2);
   }
   if (!external || ref.kind == hub::ModelRef::kLocal)
     if (const std::string why = unsupported_model(ref.dir); !why.empty()) return fail(why, 2);
@@ -772,7 +776,7 @@ int run(const Options& o) {
                   o.quick ? dim(dot + "quick: 3 runs per writing test, the 4K prompt only") : std::string()));
       term::line("");
     } else {
-      fprintf(stderr, "kapitsa bench: %s %s on %s: %s, %d-core GPU, %s, macOS %s%s\n", model_display(mi.title).c_str(),
+      fprintf(stderr, "dora bench: %s %s on %s: %s, %d-core GPU, %s, macOS %s%s\n", model_display(mi.title).c_str(),
               mi.precision.c_str(), mac_name.c_str(), mac.chip.c_str(), mac.gpu_cores, b, mac.macos.c_str(), o.quick ? ", quick" : "");
     }
   }
@@ -781,7 +785,7 @@ int run(const Options& o) {
   // its process, so that its GPU work is the bench's own and not another app's, and it is not "another Kapitsa"
   const int ext_pid = external ? listening_pid(external) : 0;
   for (int p : other_kapitsas(ext_pid))
-    warn_line("Another Kapitsa is running (pid " + std::to_string(p) + "): its model's memory and any requests it serves skew the numbers.");
+    warn_line("Another Dora is running (pid " + std::to_string(p) + "): its model's memory and any requests it serves skew the numbers.");
 
   if (o.context) {
     const int limit = model_context_limit(ref.dir);
@@ -916,10 +920,10 @@ int run(const Options& o) {
       // --dflash only configures the server bench starts; against one it did not start it would be silently dropped,
       // and the two arms of an A/B would measure the same server (12 Nov 2026, review of #1201)
       if (!o.dflash.empty())
-        throw std::runtime_error("--dflash configures the server kapitsa bench starts, and it did not start this one: "
+        throw std::runtime_error("--dflash configures the server dora bench starts, and it did not start this one: "
                                  "unset KAPITSA_BENCH_SERVER, or start that server with its own --dflash");
       mi.decoding = "unknown";
-      mi.decoding_detail = "a server kapitsa bench did not start (KAPITSA_BENCH_SERVER)";
+      mi.decoding_detail = "a server dora bench did not start (KAPITSA_BENCH_SERVER)";
       mi.drafter_kind = "unknown";
       say("Measuring the server on 127.0.0.1:" + std::to_string(external) + " (KAPITSA_BENCH_SERVER, " +
           (ext_pid > 0 ? "pid " + std::to_string(ext_pid) : std::string("no process found listening")) + ")");
@@ -1418,7 +1422,7 @@ int run(const Options& o) {
     const int rc = submit(result, content, out_path, o.dry);
     return rc ? rc : code;
   }
-  if (g_tui && submit_problem(result).empty() && can_confirm()) {
+  if (g_tui && not_submittable(result).empty() && can_confirm()) {
     term::line("", stderr);
     return submit(result, content, out_path, false, true) ? 1 : code;
   }
@@ -1452,7 +1456,7 @@ int run_compare(int argc, char** argv, int first) {
   const std::string dir = find_harness();
   if (dir.empty()) {
     fprintf(stderr,
-            "kapitsa bench compare: the benchmark harness (bench/harness) was not found beside this kapitsa; reinstall "
+            "dora bench compare: the benchmark harness (bench/harness) was not found beside this dora; reinstall "
             "it with install.sh or Homebrew (a release ships the harness), or set KAPITSA_HARNESS to another copy.\n");
     return 2;
   }
@@ -1468,14 +1472,14 @@ int run_compare(int argc, char** argv, int first) {
   setenv("KAPITSA_BIN", self_path().c_str(), 1);
   setenv("KAPITSA_NO_AUTO_UPDATE", "1", 1);
   if (!update::hold_for_benchmark())
-    return fail("kapitsa was updated as this benchmark started. Run kapitsa bench compare again.");
+    return fail("dora was updated as this benchmark started. Run dora bench compare again.");
   // a child, not exec: the hold on this binary (a lock on a descriptor that exec would close) lasts the whole run
   static volatile pid_t child = 0;
   const pid_t pid = fork();
   if (pid < 0) return fail(std::string("can't start python: ") + strerror(errno));
   if (pid == 0) {
     execvp(av[0], av.data());
-    fprintf(stderr, "kapitsa bench compare: can't start %s (%s). It needs Python 3 (macOS: xcode-select --install).\n",
+    fprintf(stderr, "dora bench compare: can't start %s (%s). It needs Python 3 (macOS: xcode-select --install).\n",
             av[0], strerror(errno));
     _exit(127);
   }
@@ -1492,7 +1496,7 @@ int run_compare(int argc, char** argv, int first) {
 
 int run_bench(int argc, char** argv, int first) {
   Options o;
-  const char* help = "kapitsa bench --help";
+  const char* help = "dora bench --help";
   if (first < argc && std::string(argv[first]) == "compare") return run_compare(argc, argv, first + 1);
   if (first < argc && std::string(argv[first]) == "submit")
     return submit_saved(std::vector<std::string>(argv + first + 1, argv + argc));
@@ -1547,7 +1551,7 @@ int run_bench(int argc, char** argv, int first) {
   g_plain = !g_tui;
   // the binary stays the same for the whole run (its servers start from it): no update replaces it meanwhile
   if (!update::hold_for_benchmark())
-    return fail("kapitsa was updated as this benchmark started, so its servers would run another version. Run kapitsa "
+    return fail("dora was updated as this benchmark started, so its servers would run another version. Run dora "
                 "bench again.");
   return run(o);
 }

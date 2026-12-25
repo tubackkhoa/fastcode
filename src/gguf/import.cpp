@@ -350,7 +350,7 @@ void check_runs(const Hp& h, const std::string& file) {
     why = std::to_string(h.E) + " experts, " + std::to_string(h.topk) + " per token (a multiple of 32 up to 512 and at most 16 run)";
   else if (h.moe && h.H > 4096) why = "a hidden size above 4096 for a MoE model";
   else if (h.H % 64) why = "a hidden size that is not a multiple of 64";
-  if (!why.empty()) throw Error(file + " is a Qwen3.5-family model with " + why + ", which Kapitsa does not run.");
+  if (!why.empty()) throw Error(file + " is a Qwen3.5-family model with " + why + ", which Dora does not run.");
 }
 
 // Flint's shape (the GGUF architecture "flint")
@@ -382,7 +382,7 @@ Hp read_hp_flint(const File& f) {
   // the routing Kapitsa's Flint runs: sigmoid scores, the top k renormalized, no scale
   if (ival(f, a + "expert_gating_func", 2) != 2 || !f.flag(a + "expert_weights_norm", true) ||
       f.real(a + "expert_weights_scale", 1.0) != 1.0 || ival(f, a + "attention.value_length", h.head_dim) != h.head_dim)
-    throw Error(file + ": a Flint variant (routing or attention) Kapitsa does not run.");
+    throw Error(file + ": a Flint variant (routing or attention) Dora does not run.");
   const Tensor* emb = f.find("token_embd.weight");
   if (!emb || emb->ne.size() != 2 || int64_t(emb->ne[0]) != h.H) throw Error(file + " has no token_embd.weight tensor.");
   h.vocab = int64_t(emb->ne[1]);
@@ -395,7 +395,7 @@ void check_runs_flint(const Hp& h, const std::string& file) {
   if (h.H % 512 || h.H > 4096 || h.head_dim != 128 || h.hq <= 0 || h.hkv <= 0 || h.hq % h.hkv || h.hq / h.hkv > 8 ||
       h.E != 256 || h.topk < 1 || h.topk > 8 || h.window <= 0 || h.moe_I % 256 || h.shared_I % 64 || h.ffn % 64 ||
       (h.topk + 1) * std::max(h.moe_I, h.shared_I) > 7168 || h.tied || h.dense_lead >= h.layers)
-    throw Error(file + " is a Flint shape Kapitsa does not run (hidden " + std::to_string(h.H) + ", heads " +
+    throw Error(file + " is a Flint shape Dora does not run (hidden " + std::to_string(h.H) + ", heads " +
                 std::to_string(h.hq) + " / " + std::to_string(h.hkv) + ", " + std::to_string(h.E) + " experts top-" +
                 std::to_string(h.topk) + ").");
 }
@@ -477,15 +477,15 @@ struct Builder {
   const Tensor* get(const File& f, const std::string& n, bool required = true) {
     const Tensor* t = f.find(n);
     if (!t && required)
-      throw Error(f.parts()[0] + " has no tensor " + n + "; it is not a complete Qwen3.5 GGUF (or a variant Kapitsa "
+      throw Error(f.parts()[0] + " has no tensor " + n + "; it is not a complete Qwen3.5 GGUF (or a variant Dora "
                   "does not know).");
     if (t) {
       used.insert((&f == &F ? "" : "mtp:") + n);
       if (refused(t->type))
-        throw Error(base_name(f.parts()[0]) + " stores " + n + " as " + type_name(t->type) + ", which Kapitsa does not "
+        throw Error(base_name(f.parts()[0]) + " stores " + n + " as " + type_name(t->type) + ", which Dora does not "
                     "convert: it reads F32/F16/BF16, Q4_0/Q4_1/Q5_0/Q5_1/Q8_0, Q2_K-Q6_K, IQ1_S/IQ1_M, IQ2_XXS/IQ2_XS/"
                     "IQ2_S, IQ3_XXS/IQ3_S, IQ4_NL/IQ4_XS, MXFP4 and NVFP4 (not the ternary TQ1_0/TQ2_0). Use another "
-                    "quantization of the model, or Kapitsa's own model of this size (kapitsa --help).");
+                    "quantization of the model, or Dora's own model of this size (dora --help).");
     }
     return t;
   }
@@ -508,7 +508,7 @@ struct Builder {
     if (!s) return;
     used.insert((&f == &F ? "" : "mtp:") + n);
     if (s->type != kF32 || (s->elements() != 1 && s->elements() != experts))
-      throw Error(n + ": a scale tensor Kapitsa does not read.");
+      throw Error(n + ": a scale tensor Dora does not read.");
     L.mult.resize(size_t(s->elements()));
     f.read(*s, 0, L.mult.data(), L.mult.size() * 4);
     L.mult_rows = 0;
@@ -742,7 +742,7 @@ struct Builder {
     const Fmt ef = expert_format(cls);
     if (cls == kC4) {
       const uint32_t weakest = cg == cls ? gsrc->type : cu == cls ? usrc->type : d->type;
-      P.notes.insert("MoE experts (" + type_name(weakest) + ") become " + fmt_name(ef) + ": Kapitsa's MoE kernels have no "
+      P.notes.insert("MoE experts (" + type_name(weakest) + ") become " + fmt_name(ef) + ": Dora's MoE kernels have no "
                      "group-32 form, and one bit fewer would about double the GGUF's error (this adds about a third)");
     }
     auto stacked = [&](const Tensor* t, const std::string& n, uint64_t N, uint64_t K, RowMap m) {
@@ -803,7 +803,7 @@ struct Builder {
     if (M->find(b + "nextn.embed_tokens.weight") || M->find(b + "nextn.shared_head_head.weight")) {
       // a head with its own embedding / output layer: Kapitsa's MTP decoding uses the trunk's
       P.lins.resize(first);
-      P.notes.insert("MTP head left out: it has its own embedding or output layer, which Kapitsa's MTP decoding does not use");
+      P.notes.insert("MTP head left out: it has its own embedding or output layer, which Dora's MTP decoding does not use");
       return;
     }
     P.has_mtp = true;
@@ -876,7 +876,7 @@ struct Builder {
       }
       if (!iq_gpu_type(g->type) || u->type != g->type || !iq_gpu_type(d->type))
         throw Error(base_name(F.parts()[0]) + " stores layer " + std::to_string(i) + "'s routed experts as " +
-                    type_name(g->type) + " / " + type_name(d->type) + ": Kapitsa imports Flint GGUFs whose experts are "
+                    type_name(g->type) + " / " + type_name(d->type) + ": Dora imports Flint GGUFs whose experts are "
                     "in llama.cpp's IQ1_S, IQ2_XXS, IQ2_S, IQ3_XXS or IQ3_S blocks (UD-IQ files), or all in "
                     "Q8_0 / Q6_K (imported in 8 bits); flint:4bit is Recursive's 4-bit model.");
       for (auto [t, n, N, K] : {std::tuple{g, "gate_proj", I, H}, {u, "up_proj", I, H}, {d, "down_proj", H, I}}) {
@@ -1557,7 +1557,7 @@ std::string import_inkling(const ImportOptions& opt, const Source& source, const
       throw Error("Inkling-2 GGUF has invalid per-layer metadata " + key + ".");
     for (const auto& v : *it)
       if (!v.is_number_integer() || v != (*it)[0])
-        throw Error("Inkling-2 GGUF has heterogeneous head geometry, which Kapitsa does not run.");
+        throw Error("Inkling-2 GGUF has heterogeneous head geometry, which Dora does not run.");
     return (*it)[0].get<int64_t>();
   };
   if (layers < 2 || layers > 24) throw Error("Inkling-2 GGUF has an unsupported layer count.");
@@ -1710,7 +1710,7 @@ std::string import_model(const ImportOptions& opt) {
     if (!got.empty() && opt.progress) fprintf(stderr, "Added the %s drafter to %s.\n", got.c_str(), hub::tilde(dir).c_str());
   } catch (const std::exception& e) {
     if (opt.progress)
-      fprintf(stderr, "kapitsa import: no drafter added (%s). %s runs without one, slower; `kapitsa import` again fetches it.\n", e.what(),
+      fprintf(stderr, "dora import: no drafter added (%s). %s runs without one, slower; `dora import` again fetches it.\n", e.what(),
               base_name(dir).c_str());
   }
   return dir;
@@ -1726,15 +1726,15 @@ static std::string import_model_files(const ImportOptions& opt) {
   const std::string arch = f.str("general.architecture");
   if (arch == "inkling2_loop") return import_inkling(opt, s, f);
   if (arch == "qwen3next")
-    throw Error(file + " is Qwen3-Next, the model before Qwen3.5; Kapitsa runs the Qwen3.5 family (Qwen3.5, Qwen3.6, "
+    throw Error(file + " is Qwen3-Next, the model before Qwen3.5; Dora runs the Qwen3.5 family (Qwen3.5, Qwen3.6, "
                 "Qwen3.8).");
   if (arch != "qwen35" && arch != "qwen35moe" && arch != "flint")
-    throw Error(file + " is a \"" + arch + "\" model; Kapitsa imports the Qwen3.5 family (GGUF architectures qwen35 and "
+    throw Error(file + " is a \"" + arch + "\" model; Dora imports the Qwen3.5 family (GGUF architectures qwen35 and "
                 "qwen35moe), Recursive's Flint (flint), and Inkling-2 (inkling2_loop).");
   const bool flint = arch == "flint";
   for (auto& [k, v] : f.meta().items())
     if (k.rfind("prism.hadamard.", 0) == 0)
-      throw Error(file + " stores its weights rotated (a Hadamard transform its runtime undoes), which Kapitsa does "
+      throw Error(file + " stores its weights rotated (a Hadamard transform its runtime undoes), which Dora does "
                   "not read. Choose another quantization of the model.");
   Plan P;
   P.hp = flint ? read_hp_flint(f) : read_hp(f);
@@ -1782,7 +1782,7 @@ static std::string import_model_files(const ImportOptions& opt) {
   for (const auto& t : f.tensors())  // tensors not read: the vision tower (none in llama.cpp's text GGUFs) is fine
     if (!B.used.count(t.name) && !ends_with(t.name, ".input_scale") && t.name.rfind("v.", 0) != 0 &&
         t.name.rfind("mm.", 0) != 0 && t.name.rfind("mtp.", 0) != 0 && !(P.hp.nextn && t.name.rfind("blk." + std::to_string(P.hp.layers) + ".", 0) == 0))
-      P.notes.insert("not converted: " + t.name + " (a tensor Kapitsa does not use)");
+      P.notes.insert("not converted: " + t.name + " (a tensor Dora does not use)");
   Tok tok = make_tokenizer(f, P.hp);
 
   // output files: trunk shards of at most 5 GB, the routed experts kept as stored (experts*.safetensors, one per GGUF
@@ -1963,7 +1963,7 @@ static std::string import_model_files(const ImportOptions& opt) {
       std::string l;
       for (const auto& t : P.low) l += (l.empty() ? "" : "/") + t;
       say(term::warn(term::kWarn),
-          "This file is mostly " + l + ", 1-3-bit formats Kapitsa has no kernels for: they become 3-bit group 64 (1-2-bit "
+          "This file is mostly " + l + ", 1-3-bit formats Dora has no kernels for: they become 3-bit group 64 (1-2-bit "
           "types) or 4-bit group 32 (3-bit types), at about the file's quality and larger than the file. A Q4_K_M or better "
           "GGUF gives a better model at about the size of the conversion.",
           false);
@@ -1984,7 +1984,7 @@ static std::string import_model_files(const ImportOptions& opt) {
     if (!P.low.empty()) {
       std::string l;
       for (const auto& t : P.low) l += (l.empty() ? "" : "/") + t;
-      fprintf(stderr, "  warning: this file is mostly %s, 1-3-bit formats Kapitsa has no kernels for: they become 3-bit "
+      fprintf(stderr, "  warning: this file is mostly %s, 1-3-bit formats Dora has no kernels for: they become 3-bit "
                       "group 64 (1-2-bit types) or 4-bit group 32 (3-bit types), at about the file's quality and larger "
                       "than the file. A Q4_K_M or better GGUF gives a better model at about the size of the conversion.\n",
               l.c_str());
@@ -2014,7 +2014,7 @@ static std::string import_model_files(const ImportOptions& opt) {
   const uint64_t avail = free_bytes(models);
   if (avail < total + kKeepFree)
     throw Error("Not enough disk space: the converted model takes " + gb(total) + " and " + gb(avail) + " is free on "
-                "the disk of " + hub::tilde(models) + ", which must keep 6 GB free. Free some space, or set KAPITSA_HOME "
+                "the disk of " + hub::tilde(models) + ", which must keep 6 GB free. Free some space, or set DORA_HOME "
                 "to a folder on another disk.");
 
   // write into a hidden folder, renamed when complete
@@ -2137,9 +2137,9 @@ int run_import(int argc, char** argv) {
   ImportOptions o;
   o.from_import_command = true;
   const char* usage =
-      "kapitsa import FILE.gguf [--name NAME] [--mtp MTP.gguf] [--threads N] [--force] [--dry-run] [--no-drafter]\n\n"
+      "dora import FILE.gguf [--name NAME] [--mtp MTP.gguf] [--threads N] [--force] [--dry-run] [--no-drafter]\n\n"
       "Imports a GGUF of a Qwen3.5-family, Flint, or Inkling-2 model once into a model folder in %s,\n"
-      "which `kapitsa serve --model NAME` runs (`kapitsa serve --model FILE.gguf` imports on first use).\n"
+      "which `dora serve --model NAME` runs (`dora serve --model FILE.gguf` imports on first use).\n"
       "Inkling-2 keeps the original GGUF blocks unchanged; its config and tokenizer come from the metadata.\n"
       "A Qwen3.5 or Flint split file is given by any of its parts. Inkling-2 requires an unsplit file.\n\n"
       "  --name NAME    the folder's name (default: from the file name)\n"
@@ -2157,8 +2157,8 @@ int run_import(int argc, char** argv) {
     const std::string a = argv[i];
     auto next = [&]() -> std::string {
       if (i + 1 >= argc) {
-        if (term::fancy()) term::error(a + " needs a value", "kapitsa import --help shows how to use it.");
-        else fprintf(stderr, "kapitsa import: %s needs a value\n", a.c_str());
+        if (term::fancy()) term::error(a + " needs a value", "dora import --help shows how to use it.");
+        else fprintf(stderr, "dora import: %s needs a value\n", a.c_str());
         exit(2);
       }
       return argv[++i];
@@ -2180,8 +2180,8 @@ int run_import(int argc, char** argv) {
       const long n = strtol(v.c_str(), &end, 10);
       if (v.empty() || *end || n < 0 || n > 1024) {  // (0: the default)
         const std::string why = v.empty() || *end || n < 0 ? "--threads needs a whole number, not \"" + v + "\"" : "--threads takes 0 to 1024, not \"" + v + "\"";
-        if (term::fancy()) term::error(why, "kapitsa import --help shows how to use it.");
-        else fprintf(stderr, "kapitsa import: %s\n(kapitsa import --help shows how to use it.)\n", why.c_str());
+        if (term::fancy()) term::error(why, "dora import --help shows how to use it.");
+        else fprintf(stderr, "dora import: %s\n(dora import --help shows how to use it.)\n", why.c_str());
         return 2;
       }
       o.threads = int(n);
@@ -2191,14 +2191,14 @@ int run_import(int argc, char** argv) {
     else if (a == "--dry-run") o.dry_run = true;
     else if (!a.empty() && a[0] != '-' && o.file.empty()) o.file = a;
     else {
-      if (term::fancy()) term::error("unexpected " + a, "kapitsa import --help shows how to use it.");
-      else fprintf(stderr, "kapitsa import: unexpected %s\n(kapitsa import --help shows how to use it.)\n", a.c_str());
+      if (term::fancy()) term::error("unexpected " + a, "dora import --help shows how to use it.");
+      else fprintf(stderr, "dora import: unexpected %s\n(dora import --help shows how to use it.)\n", a.c_str());
       return 2;
     }
   }
   if (o.file.empty()) {
-    if (term::fancy()) term::error("Which file?", "e.g. kapitsa import ~/Downloads/Qwen3.5-4B-Q4_K_M.gguf");
-    else fprintf(stderr, "kapitsa import: which file? e.g. kapitsa import ~/Downloads/Qwen3.5-4B-Q4_K_M.gguf\n");
+    if (term::fancy()) term::error("Which file?", "e.g. dora import ~/Downloads/Qwen3.5-4B-Q4_K_M.gguf");
+    else fprintf(stderr, "dora import: which file? e.g. dora import ~/Downloads/Qwen3.5-4B-Q4_K_M.gguf\n");
     return 2;
   }
   if (const char* home = getenv("HOME"); home && o.file.rfind("~/", 0) == 0) o.file = home + o.file.substr(1);
@@ -2209,18 +2209,18 @@ int run_import(int argc, char** argv) {
     if (term::fancy()) {
       term::line("  " + term::accent(term::kOk) + " " +
                  term::clip(term::bold(base_name(dir)) + " is ready" + term::dim("  " + hub::tilde(dir)), term::columns() - 5));
-      term::line("  " + term::dim(std::string(term::kArrow) + " kapitsa serve --model " + base_name(dir) + " starts it"));
+      term::line("  " + term::dim(std::string(term::kArrow) + " dora serve --model " + base_name(dir) + " starts it"));
     } else {
-      printf("%s is ready in %s. Start it: kapitsa serve --model %s\n", base_name(o.file).c_str(), hub::tilde(dir).c_str(),
+      printf("%s is ready in %s. Start it: dora serve --model %s\n", base_name(o.file).c_str(), hub::tilde(dir).c_str(),
              base_name(dir).c_str());
     }
   } catch (const Error& e) {
     if (term::fancy()) term::status(""), term::error(e.what());
-    else fprintf(stderr, "kapitsa: %s\n", e.what());
+    else fprintf(stderr, "dora: %s\n", e.what());
     return 1;
   } catch (const std::exception& e) {
     if (term::fancy()) term::status(""), term::error(e.what());
-    else fprintf(stderr, "kapitsa: %s\n", e.what());
+    else fprintf(stderr, "dora: %s\n", e.what());
     return 1;
   }
   return 0;

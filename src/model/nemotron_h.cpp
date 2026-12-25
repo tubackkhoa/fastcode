@@ -870,7 +870,7 @@ void NemotronH::load(int prefill_chunk) {
     const SafetensorsIndex::Entry* sc = idx.find(base(names[0]) + ".weight_scale");
     uint32_t N = 0, K = 0;
     if (!nh_describe(*parts[0], sc, m.fmt, N, K))
-      fatal("%s: tensor %s has a format Kapitsa does not run", path_.c_str(), names[0].c_str());
+      fatal("%s: tensor %s has a format Dora does not run", path_.c_str(), names[0].c_str());
     for (auto* p : parts)
       if (p->shape != parts[0]->shape || p->dtype != parts[0]->dtype)
         fatal("%s: the experts of %s differ in shape", path_.c_str(), names[0].c_str());

@@ -926,7 +926,7 @@ struct FolderLock {
     mkdirs(dir + "/.kapitsa");
     fd = open((dir + "/.kapitsa/lock").c_str(), O_RDWR | O_CREAT, 0644);
     if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0)
-      throw Error("Another kapitsa is downloading into " + tilde(dir) + ". Wait for it to finish, or stop it first.");
+      throw Error("Another dora is downloading into " + tilde(dir) + ". Wait for it to finish, or stop it first.");
   }
   ~FolderLock() {
     if (fd >= 0) close(fd);
@@ -1240,7 +1240,7 @@ RepoCheck check_supported(HttpClient& c, HubAuth& auth, const Listing& L, const 
   bool st = false;
   for (const auto& f : L.files)
     if ((!refresh || (keep_file(f.path) && f.path != kPleShards)) && f.path.ends_with(".safetensors")) st = true;
-  const std::string runs = " Kapitsa runs Qwen3.5-family models (Qwen3.5, 3.6, 3.8) in MLX format: bf16, or MLX affine "
+  const std::string runs = " Dora runs Qwen3.5-family models (Qwen3.5, 3.6, 3.8) in MLX format: bf16, or MLX affine "
                            "3/4/5/6/8-bit.";
   if (!cfg || !st) throw Error(L.repo + " has no " + (cfg ? "safetensors weights" : "config.json") + "." + runs);
   if (refresh && (!L.find("tokenizer.json") || !L.find("tokenizer.json")->size))
@@ -1276,8 +1276,8 @@ RepoCheck check_supported(HttpClient& c, HubAuth& auth, const Listing& L, const 
   if (j.value("model_type", std::string()) == "flint") {
     const json q = j.value("quantization", json::object());
     if (!q.is_object() || (q.value("bits", 0) != 4 && q.value("bits", 0) != 8) || q.value("group_size", 0) != 64)
-      throw Error(L.repo + " is a Flint checkpoint Kapitsa does not run: it runs Flint in MLX 4- or 8-bit group 64, "
-                           "as Recursive's 4-bit export, RecursiveSI/flint-int4 (`kapitsa pull flint`).");
+      throw Error(L.repo + " is a Flint checkpoint Dora does not run: it runs Flint in MLX 4- or 8-bit group 64, "
+                           "as Recursive's 4-bit export, RecursiveSI/flint-int4 (`dora pull flint`).");
     return checked;
   }
   if (!t.contains("linear_num_value_heads") || !t.contains("num_hidden_layers"))
@@ -1498,7 +1498,7 @@ struct SlotLock {
     if (!err) return f;
     if (mode == GuardMode::TryWrite && err == EWOULDBLOCK) return Fd();
     if (mode == GuardMode::List || (mode == GuardMode::Check && err == ENOENT)) return Fd();
-    if (err == EWOULDBLOCK) throw Error("Another kapitsa is using " + tilde(dir) + ". Try again when it finishes.");
+    if (err == EWOULDBLOCK) throw Error("Another dora is using " + tilde(dir) + ". Try again when it finishes.");
     throw Error("Can't lock " + tilde(dir) + ": " + strerror(err) + ".");
   }
 
@@ -1939,7 +1939,7 @@ void check_replacement(HttpClient& api, HubAuth& auth, const ModelRef& ref, cons
     if (!plan.retained.contains(name)) check(name, false);
   }
   if (!conflicts.empty())
-    throw Error(conflicts + "Back up all local edits before retrying with kapitsa pull --force " + ref.name + ".");
+    throw Error(conflicts + "Back up all local edits before retrying with dora pull --force " + ref.name + ".");
 }
 
 void ensure_impl(const ModelRef& ref, const PullOptions& opt, PinnedRepair& repair, bool cached_unpinned = false) {
@@ -2234,12 +2234,12 @@ void ensure_impl(const ModelRef& ref, const PullOptions& opt, PinnedRepair& repa
     std::sort(rm.rbegin(), rm.rend());
     std::string hint;
     for (size_t i = 0; i < rm.size() && i < 3; ++i)
-      hint += std::string(i ? ", " : "") + "kapitsa rm " + rm[i].second + " (" + fmt_bytes(rm[i].first) + ")";
+      hint += std::string(i ? ", " : "") + "dora rm " + rm[i].second + " (" + fmt_bytes(rm[i].first) + ")";
     throw Error("Not enough disk space for " + ref.name + ": it needs " + fmt_bytes(need) + " more and " +
                 fmt_bytes(free > margin ? free - margin : 0) + " is free (keeping " + (gguf ? "6" : "1") +
                 " GB spare) on the disk of " +
                 tilde(models_dir()) + "." + (hint.empty() ? " Free some space," : " Deleting a model frees space: " + hint + ";") +
-                " or set KAPITSA_HOME to a folder on a bigger disk.");
+                " or set DORA_HOME to a folder on a bigger disk.");
   }
   const bool tui = opt.progress && term::fancy();
   if (spin) spin->done();
@@ -2434,7 +2434,7 @@ Fd ensure_unpinned(const ModelRef& ref, const PullOptions& opt, bool load) {
       if (opt.progress) fprintf(stderr, "%s is in use; keeping its installed revision.\n", ref.name.c_str());
       return read;
     }
-    throw Error("Another kapitsa is using " + tilde(ref.dir) + ". Try again when it finishes.");
+    throw Error("Another dora is using " + tilde(ref.dir) + ". Try again when it finishes.");
   }
   const bool complete = cached_repo(ref, serve);
   reclaim_repairs(lock, ref.dir, nullptr);
