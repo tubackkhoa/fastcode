@@ -13,7 +13,7 @@ namespace ni {
 extern const char* const kVersion;
 
 // Prints "kapitsa: <msg>" and where the usage is, and exits with 2
-[[noreturn]] void usage_error(const std::string& msg, const char* help = "kapitsa --help");
+[[noreturn]] void usage_error(const std::string& msg, const char* help = "dora --help");
 // Prints "kapitsa: <msg>" and returns `code`
 int fail(const std::string& msg, int code = 1);
 int to_int(const std::string& opt, const std::string& v, const char* help);

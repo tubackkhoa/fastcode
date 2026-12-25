@@ -68,7 +68,7 @@ bool RadioViT::supports(const std::string& dir, RadioViTConfig* c) {
     return "";
   };
   if (const std::string w = why_not(); !w.empty()) {
-    logi("vision: %s has a RADIO tower with %s, which Kapitsa does not run: images are off", dir.c_str(), w.c_str());
+    logi("vision: %s has a RADIO tower with %s, which Dora does not run: images are off", dir.c_str(), w.c_str());
     return false;
   }
   bool tower = false, proj = false, ln_w = false, ln_b = false;

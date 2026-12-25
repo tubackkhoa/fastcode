@@ -1,3 +1,24 @@
+# Dora
+
+A local fork of [Kapitsa](https://github.com/nace-ai/kapitsa) 0.2.45 (Apache 2.0) tuned for Qwen3.5-4B on M1 Macs.
+
+Changes from Kapitsa:
+- The target's LM head runs as a calibrated shortlist in KFlash verifies, and the drafter's shortlist is on for the M1
+  (`src/model/qwen35_v8.cpp`, `src/model/dflash2.cpp`; calibration: `tools/calibrate_lr_head.py`).
+- The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).
+- Self-update and submitting benchmark results are off. Internal names, the API and the `KAPITSA_*` settings are unchanged.
+
+Build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --target kapitsa`, then `build/dora serve`.
+
+`python3 tools/dora_chat.py` opens a chat page that shows decode speed, memory use and the model's architecture. With
+[Hindsight](https://github.com/hindsightai/hindsight) installed as its header describes, it also remembers what you tell it.
+
+Speed work: [the plan for 150 tok/s](docs/dora-150.md), measured with `tools/dora_ab.py`.
+
+Kapitsa's own README follows.
+
+---
+
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/header-narrow.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">

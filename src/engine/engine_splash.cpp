@@ -44,7 +44,7 @@ std::string engine_down_message(std::string why, bool restarting = false) {
     if (why.rfind(lead, 0) == 0) why.erase(0, lead.size());
   if (restarting) return "the engine timed out waiting for cancellation; restarting";
   return "the engine has exited" + (why.empty() ? std::string() : " (" + why + ")") +
-         "; restart kapitsa serve";
+         "; restart dora serve";
 }
 
 bool is_file(const std::string& p) {
@@ -163,7 +163,7 @@ void Engine::init_splash() {
     // <name>-<hash of the real path>: two folders with the same name elsewhere are other models and keep apart
     char tag[17];
     snprintf(tag, sizeof tag, "%016llx", (unsigned long long)splash::client_salt(dir).lo);
-    const std::string cache_dir = home && *home && !folder.empty() ? std::string(home) + "/Library/Caches/Kapitsa/splash-prefix-cache/" + folder + "-" + tag : "";
+    const std::string cache_dir = home && *home && !folder.empty() ? std::string(home) + "/Library/Caches/Dora/splash-prefix-cache/" + folder + "-" + tag : "";
     const auto extra = splash::default_engine_args(opts_.splash_args, q20::available_memory(), splash::model_weight_bytes_in(dir),
                                                    opts_.splash_persistent_cache, cache_dir, &note);
     ro.argv.insert(ro.argv.end(), extra.begin(), extra.end());

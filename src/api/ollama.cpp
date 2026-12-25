@@ -412,7 +412,7 @@ ojson ollama_show_response(const std::string& model_id, const std::string& model
     if (v) quant = v->quant;
   }
   ojson j;
-  j["modelfile"] = "# Kapitsa model\nFROM " + (model_id.empty() ? model_name : model_id);
+  j["modelfile"] = "# Dora model\nFROM " + (model_id.empty() ? model_name : model_id);
   j["parameters"] = "";
   j["template"] = "";
   j["details"] = model_details(model_id.empty() ? model_name : model_id, quant);

@@ -27,11 +27,11 @@ namespace ni {
 namespace {
 
 const char* kHelp =
-    "kapitsa stage --model M [--layers A-B] [--port P] [--host H] [--mem-budget GB] [--prefill-chunk N]\n\n"
+    "dora stage --model M [--layers A-B] [--port P] [--host H] [--mem-budget GB] [--prefill-chunk N]\n\n"
     "Holds a run of Qwen3.8-Flash-Next's layers for another Mac on the network, the head, which holds the first ones\n"
     "and takes the requests:\n"
-    "  this Mac:  kapitsa stage --model flash-next\n"
-    "  the head:  kapitsa serve --model flash-next --split <this Mac>.local\n"
+    "  this Mac:  dora stage --model flash-next\n"
+    "  the head:  dora serve --model flash-next --split <this Mac>.local\n"
     "The head asks each stage for its memory and speed and gives each the layers that fit it with the fastest pass;\n"
     "the stage loads them then. Each pass of the model runs the head's layers, then this Mac's, and comes back: one\n"
     "hand-off a Mac whatever the rows (a speculative verify of several tokens included). Every Mac needs the same model\n"
@@ -42,7 +42,7 @@ const char* kHelp =
     "                     every stage of a split is started with them then, each from where the one before it ends\n"
     "  --port P           the port the head connects to (default 9330)\n"
     "  --host H           the address to listen on (default 0.0.0.0: every network of this Mac)\n"
-    "  --mem-budget GB    the GPU memory Kapitsa may use here (default: Metal's working set less a margin)\n"
+    "  --mem-budget GB    the GPU memory Dora may use here (default: Metal's working set less a margin)\n"
     "  --prefill-chunk N  the most rows a pass may bring (default 2112: the head's 2048-row chunks)\n";
 
 std::string mac_name() {
@@ -60,7 +60,7 @@ int run_stage(int argc, char** argv, int first) {
   int port = cluster::kStagePort, chunk = prefill_chunk_room(2048);
   int layer_start = 0, layer_end = 0;
   size_t budget_bytes = 0;
-  const char* help = "kapitsa stage --help";
+  const char* help = "dora stage --help";
   for (int i = first; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> std::string {
@@ -142,7 +142,7 @@ int run_stage(int argc, char** argv, int first) {
     printf("%s  %s\n", t, s.c_str());
     fflush(stdout);
   };
-  printf("Stage for %s on %s (%s, %.1f GB of GPU memory%s). On the head Mac: kapitsa serve --model %s --split %s.local%s\n",
+  printf("Stage for %s on %s (%s, %.1f GB of GPU memory%s). On the head Mac: dora serve --model %s --split %s.local%s\n",
          dir.substr(dir.find_last_of('/') + 1).c_str(), o.name.c_str(), Gpu::get().name().c_str(), o.mem / 1e9,
          o.gbs > 0 ? (", " + std::to_string(int(o.gbs)) + " GB/s").c_str() : "", model.c_str(), o.name.c_str(),
          port == cluster::kStagePort ? "" : (":" + std::to_string(port)).c_str());

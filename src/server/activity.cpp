@@ -185,7 +185,7 @@ nlohmann::json g_state = {{"state", "starting"}, {"model", nullptr}};
 void bus_sink(int level, const char* msg) {
   if (Activity* a = g_activity.load(std::memory_order_acquire)) a->logs().push(level, msg);
   if (g_prev_sink) return g_prev_sink(level, msg);
-  fprintf(stderr, level == 0 ? "[kapitsa] fatal: %s\n" : "[kapitsa] %s\n", msg);
+  fprintf(stderr, level == 0 ? "[dora] fatal: %s\n" : "[dora] %s\n", msg);
 }
 
 std::string new_run_id() {

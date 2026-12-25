@@ -223,7 +223,7 @@ void File::parse(int part, bool first) {
   if (version == 0x03000000 || version == 0x02000000)
     throw Error(path + " is a big-endian GGUF file; only little-endian files run on a Mac.");
   if (version != 2 && version != 3)
-    throw Error(path + " is GGUF version " + std::to_string(version) + "; Kapitsa reads versions 2 and 3.");
+    throw Error(path + " is GGUF version " + std::to_string(version) + "; Dora reads versions 2 and 3.");
   if (first) version_ = version;
   const uint64_t nt = r.get<uint64_t>(), nk = r.get<uint64_t>();
   if (nt > (1u << 20) || nk > (1u << 20)) r.bad("too many tensors or metadata keys");

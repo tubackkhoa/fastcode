@@ -202,7 +202,7 @@ bool query_stage(const std::string& addr, const json& hello, StageInfo* out, std
   close(fd);
   const json r = ok ? json::parse(reply, nullptr, false) : json();
   if (!r.is_object()) {
-    *why = addr + ": no answer to the handshake (another program on that port, or an older Kapitsa)";
+    *why = addr + ": no answer to the handshake (another program on that port, or an older Dora)";
     return false;
   }
   if (h.flags & kFail) {

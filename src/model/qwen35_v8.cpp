@@ -10,6 +10,9 @@
 #include "model/sampler.h"
 #include "model/kparams.h"
 #include "model/affine_coeff_fixed.h"
+#include "model/dflash2_lowrank_cache.h"
+#include "hub/hub.h"
+#include "util/bf16.h"
 #include "model/qwen35.h"
 #include "engine/device_profile.h"
 #include "util/log.h"
@@ -18,6 +21,7 @@
 
 #include <algorithm>
 #include <set>
+#include <fstream>
 #include <cmath>
 #include <array>
 #include <unordered_map>
@@ -162,6 +166,117 @@ void Qwen35::load_v8_packed_coeff() {
   if (cfg_.hidden != 4096) pack(lm_head_);
   logi("NI_V8_PACKED_COEFF_NF1: packed %zu static target projections, %.1f MiB in %.0f ms; compressed %zu/%zu blocks",
        v8_packed_coeff_.size(), double(bytes) / (1024 * 1024), now_ms() - start, compressed, blocks);
+}
+
+void dfl_lowrank_rows(const uint32_t* w, const uint16_t* sc, const uint16_t* bi, uint32_t K, uint32_t r,
+                      const std::vector<float>& P, const std::vector<uint32_t>& order, std::vector<uint16_t>& out);
+void dfl_quantize_cpu(const std::vector<const uint16_t*>& rowp, uint32_t K, int bits, bool even, uint32_t* W,
+                      uint16_t* S, uint16_t* B);
+
+// The target's LM head as a rank-r shortlist (NI_V8_LOWRANK=r, a multiple of 256; 0: off). The drafter's
+// (DFlash2::build_lowrank) applied to the verify: logits ~ (x A) B^T of the ids past the commonest pick each 2048-row
+// chunk's best few, whose logits are then computed with the head's own 4-bit rows (lr_head_rescore) and sampled as
+// before. A row's token differs from the full head's only if its argmax is missing from its chunk's shortlist; the
+// chunks stride over the ids, so likely tokens do not crowd one chunk. The full head stays (prefill, plain steps, masks).
+// Default: rank 768 on the M1 for the 4B, where a calibration file is there (16-core M1 Pro: a KFlash cycle 34.4 -> 31.5 ms
+// with the drafter's shortlist; greedy and T 0.6 tokens the same as the full head's on 13 prompts of 250 / 200 tokens).
+int Qwen35::lr_head_request(const Qwen35Config& c) {
+  return c.moe ? 0 : env_int("NI_V8_LOWRANK", legacy_gpu() && c.hidden == 2560 && c.layers == 32 ? 768 : 0);
+}
+void Qwen35::build_lr_head() {
+  const int req = lr_head_request(cfg_);
+  const QLinear& hq = lm_head_;
+  if (req <= 0 || !hq || !hq.q4() || hq.gs != 64 || hq.K % 64 || req % 256 || uint32_t(req) >= hq.K) return;
+  const double t0 = now_ms();
+  // the ids below `ex` (the commonest tokens: BPE merge order) keep their exact rows, the shortlist holds the rest
+  const uint32_t K = hq.K, r = uint32_t(req), V = uint32_t(cfg_.vocab), ex = 32768;
+  if (hq.N < V || V <= 2 * ex) return;
+  const uint32_t nc = (V - ex + 2047) / 2048;
+  const uint32_t* w = hq.w->buf.as<uint32_t>();
+  const uint16_t *sc = hq.s->buf.as<uint16_t>(), *bi = hq.b->buf.as<uint16_t>();
+  std::vector<float> A(size_t(r) * K), P(size_t(r) * K);
+  // The factors come from real hidden states (tools/calibrate_lr_head.py). The drafter's weights-only ones
+  // (dfl_lowrank_factors) do not hold here: they lost the argmax of 2% of an answer's rows from a chunk's top 4.
+  const std::string path = hub::home_dir() + "/kflash/target-lowrank-cal-" + dfl_lowrank_cache_key(w, sc, bi, V, K, r) + ".bin";
+  const std::streamsize nb = std::streamsize(A.size() * 4);
+  std::ifstream f{path, std::ios::binary};
+  f.read(reinterpret_cast<char*>(A.data()), nb);
+  f.read(reinterpret_cast<char*>(P.data()), nb);
+  if (!f || f.gcount() != nb) {
+    logi("NI_V8_LOWRANK=%u: no calibration %s (tools/calibrate_lr_head.py): the full LM head runs", r, path.c_str());
+    return;
+  }
+  const uint32_t N = nc * 2048;
+  std::vector<uint32_t> perm(N), rows(N);
+  for (uint32_t j = 0; j < N; ++j) {
+    const uint32_t id = ex + (j % 2048) * nc + j / 2048;
+    perm[j] = id < V ? id : 0xffffffffu;  // padding: never a candidate (lr_head_rescore)
+    rows[j] = id < V ? id : 0u;
+  }
+  std::vector<uint16_t> brows, arows(A.size());
+  dfl_lowrank_rows(w, sc, bi, K, r, P, rows, brows);
+  for (size_t i = 0; i < A.size(); ++i) arows[i] = f32_to_bf16(A[i]);
+  Gpu& g = Gpu::get();
+  auto quant = [&](const std::vector<uint16_t>& x, uint32_t n, uint32_t k, const char* label) {
+    std::vector<const uint16_t*> rp(n);
+    for (uint32_t i = 0; i < n; ++i) rp[i] = x.data() + size_t(i) * k;
+    Buffer qw = g.alloc(size_t(n) * k / 2, label, false), qs = g.alloc(size_t(n) * (k / 64) * 2, label, false),
+           qb = g.alloc(size_t(n) * (k / 64) * 2, label, false);
+    dfl_quantize_cpu(rp, k, 4, false, qw.as<uint32_t>(), qs.as<uint16_t>(), qb.as<uint16_t>());
+    QLinear L;
+    for (const Buffer& b : {qw, qs, qb}) owned_bufs_.push_back(b);
+    owned_.push_back(Tensor{qw, DType::U32, {int64_t(n), int64_t(k / 8)}});
+    L.w = &owned_.back();
+    owned_.push_back(Tensor{qs, DType::BF16, {int64_t(n), int64_t(k / 64)}});
+    L.s = &owned_.back();
+    owned_.push_back(Tensor{qb, DType::BF16, {int64_t(n), int64_t(k / 64)}});
+    L.b = &owned_.back();
+    L.N = n;
+    L.K = k;
+    L.bits = 4;
+    L.gs = 64;
+    return L;
+  };
+  lrA_ = quant(arows, r, K, "lr_head_a");
+  lrB_ = quant(brows, N, r, "lr_head_b");
+  lr_perm_ = g.alloc(size_t(N) * 4, "lr_head_perm", false);
+  memcpy(lr_perm_.ptr(), perm.data(), lr_perm_.size);
+  lr_y_ = g.alloc(size_t(8) * r * 4, "lr_head_y");
+  lr_logits_ = g.alloc(size_t(8) * (ex + N) * 4, "lr_head_logits");
+  lr_ex_ = lm_head_;  // its first ex rows (a GEMM reads its segment's N rows)
+  lr_ex_.N = ex;
+  lr_r_ = r;
+  lr_n_ = N;
+  logi("LM head shortlist for tree verifies: %u exact rows, %u rows at rank %u, %.0f ms", ex, N, r, now_ms() - t0);
+}
+
+// The verify's LM head and per-chunk top candidates by the shortlist: cand_v_ / cand_i_ as topk_stage1_rows leaves them,
+// n_cand candidates a row. False: not taken (the caller runs the full head).
+bool Qwen35::enc_lr_head(Encoder& e, int R, uint32_t K, const Buffer* tree, uint32_t* n_cand) {
+  static const int margin = std::max(1, env_int("NI_V8_LOWRANK_TOP", 8));
+  const uint32_t Ks = std::max(K, uint32_t(margin)), L = lr_ex_.N + lr_n_, nc = L / 2048, D = uint32_t(cfg_.hidden);
+  // NI_TRACE_TOKENS reads the verify's logits() (Engine): they need the full head
+  static const bool trace = getenv("NI_TRACE_TOKENS") && *getenv("NI_TRACE_TOKENS");
+  if (!lr_r_ || trace || !tree || R > 8 || v8w_R_ || Ks > 32) return false;
+  enc_x8(e, x_, R, int(D), final_norm_, false, 0, &xrn_);
+  // logits [R][L]: the exact rows, then the shortlist's
+  enc_qmm8(e, {{&lr_ex_, lr_logits_, L}, {&lrA_, lr_y_}}, R, v8t_, v8s_, false);
+  enc_x8(e, lr_y_, R, int(lr_r_), nullptr);
+  enc_qmm8(e, {{&lrB_, lr_logits_.view(size_t(lr_ex_.N) * 4, lr_logits_.size - size_t(lr_ex_.N) * 4), L}}, R, v8t_, v8s_, false);
+  kp::TopkStage ts{L, Ks, 2048};
+  e.use(pipe8(tree ? "topk_stage1_rows_tree" : "topk_stage1_rows"));
+  e.buf(0, lr_logits_); e.buf(1, cand_v_); e.buf(2, cand_i_);
+  e.val(3, ts);
+  if (tree) e.buf(4, *tree);
+  e.dispatch(nc, R, 1, topk_threads(Ks));
+  const kp::DflTop pr{D, nc * Ks, lr_ex_.N};
+  e.use(pipe8("lr_head_rescore"));
+  e.buf(0, xrn_); e.buf(1, lm_head_.w->buf); e.buf(2, lm_head_.s->buf); e.buf(3, lm_head_.b->buf);
+  e.buf(4, lr_perm_); e.buf(5, cand_v_); e.buf(6, cand_i_);
+  e.val(7, pr);
+  e.dispatch((pr.ld + 7) / 8, R, 1, 256);
+  *n_cand = pr.ld;
+  return true;
 }
 
 // gate/up kernel (NI_V8_GU): "1" = 8 simdgroups x (1 gate + 1 up fragment), "2" = 4 x (2 + 2) (NI_V8_GU_PF=1:
@@ -1406,24 +1521,30 @@ void Qwen35::encode_verify8(Encoder& e, Seq& s, int pos, int R, const SamplingPa
   if (lazy_path) s.n_back = lazy ? s.n_pend : 0;  // the deferred rows (stored by the next tree verify or flush_backlog)
   s.n_pend = 0;  // folded by this verify; commit_rows() sets the new count
   s.pend_tree = false;
-  const bool tl = table_ready ? v8_tw() : enc_x8(e, x_, R, D, final_norm_, false, 0, nullptr, true);
-  if (v8_knobs().skip & 128) {
-    if (wide) v8_wide_end();
-    return;
-  }
-  enc_qmm8(e, {{&lm_head_, logits_}}, R, v8t_, v8s_, false, tl ? &v8tt_ : nullptr);
   const uint32_t V = uint32_t(cfg_.vocab), K = topk_k(sp), chunk = topk_chunk(K), ntg = topk_lists(V, K);
-  // structured output: each row's mask (a tree's row r: node r's, after its path), nothing without masks
-  enc_logit_mask(e, s, logits_, R, int(V), int(V));
-  kp::TopkStage ts{V, K, chunk};
-  // a tree: its live rows alone (tree[kKfN])
-  e.use(pipe8(tree ? "topk_stage1_rows_tree" : "topk_stage1_rows"));
-  e.buf(0, logits_); e.buf(1, cand_v_); e.buf(2, cand_i_);
-  e.val(3, ts);
-  if (tree) e.buf(4, *v8_tree_);
-  if (wide) v8_disp(e, ntg, 1, 1, kV8wYrows, topk_threads(K));
-  else e.dispatch(ntg, R, 1, topk_threads(K));
-  kp::SampleRows sr{ntg * K, K, sp.temperature, sp.top_p, sp.seed, step, 0, 0, 0};
+  uint32_t n_cand = ntg * K;
+  if (!table_ready && !wide && s.mask_rows == 0 && !(v8_knobs().skip & 128) &&
+      enc_lr_head(e, R, K, tree ? v8_tree_ : nullptr, &n_cand)) {
+    // (the shortlist's candidates carry the head's exact logits)
+  } else {
+    const bool tl = table_ready ? v8_tw() : enc_x8(e, x_, R, D, final_norm_, false, 0, nullptr, true);
+    if (v8_knobs().skip & 128) {
+      if (wide) v8_wide_end();
+      return;
+    }
+    enc_qmm8(e, {{&lm_head_, logits_}}, R, v8t_, v8s_, false, tl ? &v8tt_ : nullptr);
+    // structured output: each row's mask (a tree's row r: node r's, after its path), nothing without masks
+    enc_logit_mask(e, s, logits_, R, int(V), int(V));
+    kp::TopkStage ts{V, K, chunk};
+    // a tree: its live rows alone (tree[kKfN])
+    e.use(pipe8(tree ? "topk_stage1_rows_tree" : "topk_stage1_rows"));
+    e.buf(0, logits_); e.buf(1, cand_v_); e.buf(2, cand_i_);
+    e.val(3, ts);
+    if (tree) e.buf(4, *v8_tree_);
+    if (wide) v8_disp(e, ntg, 1, 1, kV8wYrows, topk_threads(K));
+    else e.dispatch(ntg, R, 1, topk_threads(K));
+  }
+  kp::SampleRows sr{n_cand, K, sp.temperature, sp.top_p, sp.seed, step, 0, 0, 0};
   // a tree's row r draws with the uniform of its token's position, step + depth(r)
   e.use(pipe8(tree ? "sample_stage2_rows_tree" : "sample_stage2_rows"));
   e.buf(0, cand_v_); e.buf(1, cand_i_); e.buf(2, samp_);

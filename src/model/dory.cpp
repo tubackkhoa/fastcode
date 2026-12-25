@@ -299,7 +299,7 @@ void Dory::load(int prefill_chunk) {
       NhFmt f;
       uint32_t n = 0, K = 0;
       if (!nh_describe(w, sc, f, n, K) || (f != NhFmt::BF16 && f != NhFmt::FP4))
-        fatal("%s: tensor %s has a format Kapitsa does not run for Dory (BF16 or NVFP4)", path_.c_str(), name.c_str());
+        fatal("%s: tensor %s has a format Dora does not run for Dory (BF16 or NVFP4)", path_.c_str(), name.c_str());
       if (i == 0) m.fmt = f, K0 = K;
       else if (f != m.fmt || K != K0) fatal("%s: %s differs from %s in format or width", path_.c_str(), name.c_str(), names[0].c_str());
       float gs = 1.0f;

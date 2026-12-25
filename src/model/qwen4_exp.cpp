@@ -852,7 +852,7 @@ void Qwen4Exp::gather_rows(const int* tok, int pos0, int R, void* dst, bool half
       const double dt = now_ms() - t0;
       sum += dt, mx = std::max(mx, dt);
       if (++n % 128 == 0) {
-        fprintf(stderr, "[kapitsa] n-gram gathers: %d, mean %.3f ms, max %.3f ms\n", n, sum / 128, mx);
+        fprintf(stderr, "[dora] n-gram gathers: %d, mean %.3f ms, max %.3f ms\n", n, sum / 128, mx);
         sum = 0, mx = 0;
       }
     }
@@ -864,7 +864,7 @@ void Qwen4Exp::gather_rows(const int* tok, int pos0, int R, void* dst, bool half
   table_.gather(ids.data(), R, H, tmp.data());
   _Float16* h = static_cast<_Float16*>(dst);
   for (size_t i = 0; i < tmp.size(); ++i) h[i] = _Float16(tmp[i]);
-  if (stats) fprintf(stderr, "[kapitsa] n-gram gather of %d prefill rows: %.1f ms\n", R, now_ms() - t0);
+  if (stats) fprintf(stderr, "[dora] n-gram gather of %d prefill rows: %.1f ms\n", R, now_ms() - t0);
 }
 
 Qwen4Exp::PleWait Qwen4Exp::ple_rows_for(Seq& s, int pos) {
@@ -1531,7 +1531,7 @@ void Qwen4Exp::enc_attn_sparse(Encoder& e, const Buffer& kc, const Buffer& vc, i
       static bool logged = false;
       if (!logged) {
         logged = true;
-        fprintf(stderr, "[kapitsa] NI_QSA_TATTN: %s\n",
+        fprintf(stderr, "[dora] NI_QSA_TATTN: %s\n",
                 tat ? "sparse list attention on the matrix units (qattn_t_sparse_g12d2)"
                     : "needs 12 query heads per KV head, head dim 256, an M5 and macOS 26; keeping attn_sparse_rows");
       }

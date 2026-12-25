@@ -148,7 +148,7 @@ void print_tty(const nlohmann::ordered_json& J, size_t budget, const std::string
   if (const size_t p = macos.find(" ("); p != std::string::npos) macos.resize(p);
   mac += dot + ram + dot + "macOS " + macos;
   o.push_back("    " + clip(mac, W - 4));
-  o.push_back("    " + bold(gb(double(budget))) + " of GPU memory for Kapitsa" +
+  o.push_back("    " + bold(gb(double(budget))) + " of GPU memory for Dora" +
               dim(clip("  (" + (budget_note.empty() ? "" : budget_note + "; ") + "Metal recommends " +
                            gb(J["recommended_working_set_bytes"].get<double>()) + ")",
                        W - 42)));
@@ -289,8 +289,8 @@ int run_doctor(int argc, char** argv) {
       ctx_given = true;
       if (ctx == kContextMax) why = "--context max has no one size here (every model is planned at one context): give it in tokens (--context 256k)";
       if (ctx <= 0) {
-        if (term::fancy()) term::error(why, "kapitsa doctor --help shows how to use it.");
-        else fprintf(stderr, "kapitsa doctor: %s\n", why.c_str());
+        if (term::fancy()) term::error(why, "dora doctor --help shows how to use it.");
+        else fprintf(stderr, "dora doctor: %s\n", why.c_str());
         return 2;
       }
     }
@@ -302,8 +302,8 @@ int run_doctor(int argc, char** argv) {
         const std::string need = r == Num::kNotANumber ? (gb ? "a number of GB" : "a whole number")
                                                        : (gb ? "a number of GB from 0 to 1000000" : "a whole number from 0 to 2147483647");
         const std::string why = a + " needs " + need + ", not \"" + v + "\"";
-        if (term::fancy()) term::error(why, "kapitsa doctor --help shows how to use it.");
-        else fprintf(stderr, "kapitsa doctor: %s\n", why.c_str());
+        if (term::fancy()) term::error(why, "dora doctor --help shows how to use it.");
+        else fprintf(stderr, "dora doctor: %s\n", why.c_str());
         return 2;
       }
       if (a == "--slots") slots_opt = int(x);
@@ -315,17 +315,17 @@ int run_doctor(int argc, char** argv) {
     else if (a == "--print-profile") print_profile = true;
     else {
       const char* usage =
-          "usage: kapitsa doctor [--model MODEL]... [--models-dir DIR]... [--context 64k] [--slots N] [--prefill-chunk 2048]\n"
+          "usage: dora doctor [--model MODEL]... [--models-dir DIR]... [--context 64k] [--slots N] [--prefill-chunk 2048]\n"
           "                      [--dflash auto|none|DIR] [--mem-budget GB] [--json] [--print-profile]\n";
       if (!term::fancy()) fputs(usage, stderr);
       else if (a == "--help" || a == "-h")
-        term::help("kapitsa doctor [--model MODEL]... [--models-dir DIR]... [--context 64k] [--slots N] [--prefill-chunk 2048] "
+        term::help("dora doctor [--model MODEL]... [--models-dir DIR]... [--context 64k] [--slots N] [--prefill-chunk 2048] "
                    "[--dflash auto|none|DIR] [--mem-budget GB] [--json] [--print-profile]: This Mac's GPU and memory, and which models fit "
-                   "it at the context and slots given (what kapitsa serve would hold; without --slots, the slots each "
-                   "model would get), with the context kapitsa serve takes by default here. --print-profile prints the "
+                   "it at the context and slots given (what dora serve would hold; without --slots, the slots each "
+                   "model would get), with the context dora serve takes by default here. --print-profile prints the "
                    "chip class and the default table, and does not scan models.\n");
       else
-        term::error("unknown option " + a, "kapitsa doctor --help shows how to use it.");
+        term::error("unknown option " + a, "dora doctor --help shows how to use it.");
       return 2;
     }
   }
@@ -463,11 +463,11 @@ int run_doctor(int argc, char** argv) {
   J["bandwidth_gbs"] = bw;
   const bool tty = !as_json && term::fancy();
   if (!as_json && !tty) {
-    printf("Kapitsa doctor\n");
+    printf("Dora doctor\n");
     printf("  Mac:     %s, %d-core GPU (%s), %.0f GB RAM, macOS %s\n", chip.c_str(), cores,
            g.core_count_measured() ? "IORegistry" : "not measured: the tier's smallest", ram_bytes() / 1073741824.0,
            J["macos"].get<std::string>().c_str());
-    printf("  Memory:  Metal recommended working set %.1f GB; Kapitsa's budget %.1f GB%s\n", rws / 1e9, budget / 1e9,
+    printf("  Memory:  Metal recommended working set %.1f GB; Dora's budget %.1f GB%s\n", rws / 1e9, budget / 1e9,
            budget_gb > 0 ? " (--mem-budget)" : getenv("NI_MEM_BUDGET") ? " (NI_MEM_BUDGET)" : " (4% / 512 MB below it)");
     printf("  GPU:     threadgroup memory %zu B, Metal 4 neural accelerators (Apple10): %s%s\n", g.max_threadgroup_memory(),
            yesno(matrix_units()), bw > 0 ? ("; memory bandwidth " + std::to_string(int(bw)) + " GB/s").c_str() : "");
@@ -701,7 +701,7 @@ int run_doctor(int argc, char** argv) {
              full_need <= budget ? "" : " (the KV cache grows with each conversation; idle slots give theirs up)");
     {
       const int limit = model_context_limit(dir);
-      printf("    context: kapitsa serve takes %s here without --context%s\n", term::context(default_ctx).c_str(),
+      printf("    context: dora serve takes %s here without --context%s\n", term::context(default_ctx).c_str(),
              limit > 0 ? ("; the model's limit is " + term::context(limit)).c_str() : "");
     }
     if (!lp.dflash.empty())

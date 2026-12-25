@@ -106,7 +106,7 @@ std::optional<httplib::Server::HandlerResponse> engine_gate(const httplib::Reque
                                 action ? req.path + " takes POST" : "the page, its status and its events only read"));
   }
   if (!page && !same_key(req.get_header_value("Authorization"), "Bearer " + engine_token()))
-    return refuse(control_error(403, "forbidden_peer", "the engine view needs this run's key: open the link kapitsa "
+    return refuse(control_error(403, "forbidden_peer", "the engine view needs this run's key: open the link dora "
                                                        "serve printed, or read it from run/<instance>.token"));
   if (action && !json_body(req))  // (a form another page posts cannot send this, nor a key)
     return refuse(control_error(400, "bad_request", "a stop or a switch is a JSON body: Content-Type: application/json"));

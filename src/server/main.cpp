@@ -120,13 +120,13 @@ static std::string request_model_field(const json& b) {
 
 [[noreturn]] void ni::usage_error(const std::string& msg, const char* help) {
   if (term::fancy()) term::error(msg, std::string(help) + " shows how to use it.");
-  else fprintf(stderr, "kapitsa: %s\n(%s shows how to use it.)\n", msg.c_str(), help);
+  else fprintf(stderr, "dora: %s\n(%s shows how to use it.)\n", msg.c_str(), help);
   exit(2);
 }
 
 int ni::fail(const std::string& msg, int code) {
   if (term::fancy()) term::error(msg);
-  else fprintf(stderr, "kapitsa: %s\n", msg.c_str());
+  else fprintf(stderr, "dora: %s\n", msg.c_str());
   return code;
 }
 
@@ -268,60 +268,60 @@ static void print_help() {
     ui::quiet();
     return ui::home(KAPITSA_VERSION);
   }
-  printf("Kapitsa %s: fast local Qwen on Apple silicon.\n\n"
-         "  kapitsa serve                 start the best model for this Mac (downloads it the first time)\n"
-         "  kapitsa serve --model 27b     start a given model\n\n"
+  printf("Dora %s: fast local Qwen on Apple silicon.\n\n"
+         "  dora serve                 start the best model for this Mac (downloads it the first time)\n"
+         "  dora serve --model 27b     start a given model\n\n"
          "Then open http://127.0.0.1:8000 to chat, or point any OpenAI- or Anthropic-compatible app at\n"
          "http://127.0.0.1:8000/v1. Or start a coding agent on it in one command:\n\n"
-         "  kapitsa claude                Claude Code\n"
-         "  kapitsa codex                 Codex\n"
-         "  kapitsa opencode              opencode\n"
-         "  kapitsa pi                    Pi\n"
-         "  kapitsa hermes                Hermes (Nous Research)\n"
-         "  kapitsa aider                 aider\n"
-         "  kapitsa goose                 Goose (Block)\n"
-         "  kapitsa copilot               GitHub Copilot CLI\n\n"
+         "  dora claude                Claude Code\n"
+         "  dora codex                 Codex\n"
+         "  dora opencode              opencode\n"
+         "  dora pi                    Pi\n"
+         "  dora hermes                Hermes (Nous Research)\n"
+         "  dora aider                 aider\n"
+         "  dora goose                 Goose (Block)\n"
+         "  dora copilot               GitHub Copilot CLI\n\n"
          "Models (with the files that speed them up; <model>:<variant> picks another precision):\n%s"
          "  or a Hugging Face repo of a Qwen3.5-family model in MLX format, bf16 or 3-8-bit (org/name[@revision]),\n"
          "  or a model folder, or a .gguf file (converted once into a model folder).\n\n"
          "Commands:\n"
-         "  serve        start the server: chat page at /, OpenAI and Anthropic APIs at /v1 (kapitsa serve --help)\n"
+         "  serve        start the server: chat page at /, OpenAI and Anthropic APIs at /v1 (dora serve --help)\n"
          "  claude, codex, opencode, pi, hermes, aider, goose, copilot [--model M] [--port P] [--ctx N] [--api-key K] [agent args]\n"
-         "               start that coding agent on Kapitsa: on the server already running on the port, else on one\n"
-         "               started for it (with a context sized for agents; kapitsa claude --help)\n"
-         "  pull MODEL   download a model without starting it (kapitsa pull --help)\n"
+         "               start that coding agent on Dora: on the server already running on the port, else on one\n"
+         "               started for it (with a context sized for agents; dora claude --help)\n"
+         "  pull MODEL   download a model without starting it (dora pull --help)\n"
          "  list         downloaded models, their size and what they include\n"
          "  rm MODEL     delete a downloaded model\n"
-         "  import FILE  convert a GGUF (LM Studio, Ollama, llama.cpp) into a model (kapitsa import --help)\n"
-         "  doctor       this Mac's GPU and memory, and which models fit it (kapitsa doctor --help)\n"
-         "  cluster      the Macs on this network that run Kapitsa: model, speed, link (kapitsa cluster --help)\n"
-         "  bench        benchmark Kapitsa (and other engines: bench compare) on this Mac (kapitsa bench --help)\n"
-         "  update       update Kapitsa to its latest release; it also updates itself (kapitsa update --help)\n\n"
-         "Models are stored in %s (KAPITSA_HOME moves them). HF_TOKEN is used when set.\n",
+         "  import FILE  convert a GGUF (LM Studio, Ollama, llama.cpp) into a model (dora import --help)\n"
+         "  doctor       this Mac's GPU and memory, and which models fit it (dora doctor --help)\n"
+         "  cluster      the Macs on this network that run Dora: model, speed, link (dora cluster --help)\n"
+         "  bench        benchmark Dora (and other engines: bench compare) on this Mac (dora bench --help)\n"
+         "  update       update Dora to its latest release; it also updates itself (dora update --help)\n\n"
+         "Models are stored in %s (DORA_HOME moves them). HF_TOKEN is used when set.\n",
          KAPITSA_VERSION, models_table().c_str(), hub::tilde(hub::models_dir()).c_str());
 }
 
 static void print_serve_help() {
-  std::string h = strf("kapitsa serve [--model MODEL] [options]\n\n"
-         "With no arguments, reads a JSON array of argument strings from KAPITSA_HOME/serve.json\n"
-         "(~/.cache/kapitsa/serve.json by default). Any explicit argument bypasses that file.\n"
+  std::string h = strf("dora serve [--model MODEL] [options]\n\n"
+         "With no arguments, reads a JSON array of argument strings from DORA_HOME/serve.json\n"
+         "(~/.cache/dora/serve.json by default). Any explicit argument bypasses that file.\n"
          "--config -|FILE takes every option below as one JSON object from stdin or a file, alone: each field is the\n"
          "option's name with _ for - (docs/serve-config.schema.json).\n\n"
-         "  --model MODEL          35b, 27b, 4b (full names: kapitsa --help; <model>:<variant> for another\n"
+         "  --model MODEL          35b, 27b, 4b (full names: dora --help; <model>:<variant> for another\n"
          "                         precision), org/name[@revision], a model folder, or a .gguf file (converted\n"
-         "                         once: kapitsa import). Default: asked in a terminal; else the model picked last if\n"
+         "                         once: dora import). Default: asked in a terminal; else the model picked last if\n"
          "                         it is downloaded, else the best model for this Mac. Downloaded on first use.\n"
          "  --host HOST            listen address (default 0.0.0.0: this Mac and its network; 127.0.0.1: this Mac\n"
          "                         only, like --private)\n"
          "  --port PORT            default 8000\n"
-         "  --private              this Mac only: listen on 127.0.0.1, stay out of sight of Kapitsa on the other Macs\n"
+         "  --private              this Mac only: listen on 127.0.0.1, stay out of sight of Dora on the other Macs\n"
          "                         and never send them requests. By default the server is visible on the network\n"
-         "                         (Bonjour), with no password: kapitsa cluster on any Mac lists it\n"
-         "  --peer HOST[:PORT]     another Mac's Kapitsa server, for networks that block Bonjour between Macs (most\n"
-         "                         office Wi-Fi): read as the Macs Bonjour finds (also KAPITSA_PEERS, ~/.cache/kapitsa/peers)\n"
+         "                         (Bonjour), with no password: dora cluster on any Mac lists it\n"
+         "  --peer HOST[:PORT]     another Mac's Dora server, for networks that block Bonjour between Macs (most\n"
+         "                         office Wi-Fi): read as the Macs Bonjour finds (also KAPITSA_PEERS, ~/.cache/dora/peers)\n"
          "  --local                run the model here even when another Mac on the network runs it whole. By default a\n"
          "                         Mac that would not hold the model whole (it does not fit, or streams experts from\n"
-         "                         the SSD) sends its requests to one that does, which kapitsa serve finds by itself\n"
+         "                         the SSD) sends its requests to one that does, which dora serve finds by itself\n"
          "  --api-key KEY          require \"Authorization: Bearer KEY\" or \"x-api-key: KEY\" (the chat page asks for\n"
          "                         it once)\n"
          "  --allow-switch         a request naming another model, or POST /v1/models/switch, loads it (may download\n"
@@ -342,8 +342,8 @@ static void print_serve_help() {
          "                         object, or one ID per line; Qwen35 and Inkling-2 backends; also NI_SUPPRESS_TOKENS)\n"
          "  --spec N               MTP draft depth without a drafter (default per model; 0 = no speculation);\n"
          "                         Dory with --loop-kv per-loop: drafts per cycle (default 2 at 1-2 loops, 3 at 3-4)\n"
-         "  --mem-budget GB        GPU memory Kapitsa may hold (default: what macOS recommends for this GPU, a\n"
-         "                         little less; kapitsa doctor shows it)\n"
+         "  --mem-budget GB        GPU memory Dora may hold (default: what macOS recommends for this GPU, a\n"
+         "                         little less; dora doctor shows it)\n"
          "  --profile NAME         precise or fast (default: fast for Inkling-2, precise otherwise). fast adds\n"
          "                         faster kernels with measured output drift; precise keeps the exact defaults\n"
          "                         (docs/profiles.md; also KAPITSA_PROFILE)\n"
@@ -361,8 +361,8 @@ static void print_serve_help() {
          "                         ttft (time to the first token), prefill (prompt tokens read per second, the\n"
          "                         uncached ones only: a cache hit counts just its new tokens) or both (default)\n"
          "  --split HOST:PORT,...  Qwen3.8-Flash-Next split across Macs by layers: this Mac holds the first ones and\n"
-         "                         takes the requests, each `kapitsa stage` listed holds the layers after them, in\n"
-         "                         order (kapitsa stage --help)\n"
+         "                         takes the requests, each `dora stage` listed holds the layers after them, in\n"
+         "                         order (dora stage --help)\n"
          "  --image-max-pixels N   images: resize larger ones to about N pixels (default 1200000, about what\n"
          "                         Anthropic's API sends Claude: a 2880x1800 screenshot becomes 1376x864, 1.2K\n"
          "                         tokens; Nemotron 3.5 Bolt and Super-VL 1400000, which small text needs there;\n"
@@ -405,7 +405,7 @@ static std::string smaller_variant_models() {
 }
 
 static void print_pull_help() {
-  show_help(strf("kapitsa pull MODEL... [--from DIR]...\n\n"
+  show_help(strf("dora pull MODEL... [--from DIR]...\n\n"
          "Downloads a model with the files that speed it up (MTP head, DFlash2 drafter) into\n"
          "%s/<name>-<variant>, verifies every file, and continues an interrupted download.\n\n"
          "  --from DIR   take files that are already on this Mac from DIR (a folder from `hf download --local-dir`,\n"
@@ -434,7 +434,7 @@ std::string ni::port_problem(const std::string& host, int port) {
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     if (bind(fd, res->ai_addr, res->ai_addrlen) != 0) {
       if (errno == EADDRINUSE)
-        why = "Port " + p + " is already in use (another kapitsa or another server). Stop it, or pass --port " +
+        why = "Port " + p + " is already in use (another dora or another server). Stop it, or pass --port " +
               std::to_string(port + 1) + ".";
       else if (errno == EACCES)
         why = "Not allowed to listen on port " + p + ". Pass a port above 1024, e.g. --port 8000.";
@@ -454,7 +454,7 @@ std::string ni::port_problem(const std::string& host, int port) {
     a.sin_port = htons(uint16_t(port));
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (s >= 0 && connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0)
-      why = "Port " + p + " is already in use (another kapitsa or another server). Stop it, or pass --port " +
+      why = "Port " + p + " is already in use (another dora or another server). Stop it, or pass --port " +
             std::to_string(port + 1) + ".";
     if (s >= 0) close(s);
   }
@@ -918,7 +918,7 @@ static ui::Network network_of(bool visible, int port, bool api_key, const cluste
 // The plain line about it (not a terminal; stdout keeps the Ready line alone)
 static void print_network(const ui::Network& n) {
   if (n.visible)
-    fprintf(stderr, "Visible to Kapitsa on this network as %s%s (%s; --private hides it).\n", n.name.c_str(),
+    fprintf(stderr, "Visible to Dora on this network as %s%s (%s; --private hides it).\n", n.name.c_str(),
             n.url.empty() ? "" : (" at " + n.url).c_str(), n.api_key ? "its API needs the key" : "no password");
 }
 
@@ -1047,7 +1047,7 @@ static int serve(int argc, char** argv, int first) {
   exit_with_parent();
   keep_args(argc, argv);
   std::vector<std::string> args(argv + first, argv + argc);
-  const char* help = "kapitsa serve --help";
+  const char* help = "dora serve --help";
   if (args.empty()) {
     try { args = serve_defaults(hub::home_dir()); }
     catch (const std::exception& e) { usage_error(e.what(), help); }
@@ -1094,7 +1094,7 @@ int ni::server::run_service(Options o) {
   if (!o.profile.empty()) setenv("KAPITSA_PROFILE", o.profile.c_str(), 1);  // engine/profile.h reads it, as children do
   for (const std::string& peer : o.peers) cluster::add_peer(peer);  // where Bonjour does not reach
   ui::set_timing(timing);
-  const char* help = "kapitsa serve --help";
+  const char* help = "dora serve --help";
   // Splash's engine runs its own model in the child. Kapitsa neither plans its memory nor routes it.
   if (engine_splash) {  // (parse_options refused --model, --split and --allow-switch with it)
     // not given: where Splash installs them (src/splash/discover.h), else an error that says what is missing
@@ -1139,7 +1139,7 @@ int ni::server::run_service(Options o) {
         } else {
           splash::Found f = splash::find_model(home ? home : "", splash_model, last.model);
           if (!f.ok()) usage_error(f.error, help);
-          if (!f.note.empty()) fprintf(stderr, "kapitsa: %s\n", f.note.c_str());
+          if (!f.note.empty()) fprintf(stderr, "dora: %s\n", f.note.c_str());
           splash_model = f.path;
         }
       }
@@ -1158,7 +1158,7 @@ int ni::server::run_service(Options o) {
       const splash::EnginePick pick = splash::pick_engine(mode, opt.splash_binary, given, splash::find_kflash(hub::home_dir()),
                                                        opt.splash_model->dir);
       if (!pick.error.empty()) usage_error(pick.error, help);
-      if (!pick.note.empty()) fprintf(stderr, "kapitsa: %s\n", pick.note.c_str());
+      if (!pick.note.empty()) fprintf(stderr, "dora: %s\n", pick.note.c_str());
       opt.splash_binary = pick.binary;
       opt.splash_env = pick.env;
     }
@@ -1248,7 +1248,7 @@ int ni::server::run_service(Options o) {
         return !p ? std::string() : p->name + (p->tok_s > 0 ? strf(", %.0f tok/s", p->tok_s) : std::string());
       };
     }
-    const auto pick = ui::pick_model(opt, budget, "kapitsa serve", context_req, true, elsewhere);
+    const auto pick = ui::pick_model(opt, budget, "dora serve", context_req, true, elsewhere);
     if (!pick) return 130;
     model = pick->model;
     context_req = pick->context;
@@ -1350,8 +1350,8 @@ int ni::server::run_service(Options o) {
   routing_model.reset();  // a local start may refresh this slot before it takes the serving lease
   const std::string nobody = !browser ? ""
                              : browser->error().empty()
-                                 ? " No Mac on this network runs it whole either (kapitsa cluster lists them)."
-                                 : " Kapitsa could not look for another Mac that runs it: " + browser->error() + ".";
+                                 ? " No Mac on this network runs it whole either (dora cluster lists them)."
+                                 : " Dora could not look for another Mac that runs it: " + browser->error() + ".";
   if (!route && !pair_head && split.empty() && ref.kind == hub::ModelRef::kCatalog && !hub::is_current(ref)) {
     // before a long download: the engine's own start check on the model's headers; a model that would not start
     // here is refused, with the one that fits (a split's share is known once its stages answer, after the download)
@@ -1370,13 +1370,13 @@ int ni::server::run_service(Options o) {
         char msg[768];
         if (need.weights > budget)  // nothing but another variant helps
           snprintf(msg, sizeof msg, "%s does not fit this Mac: its weights alone (%.1f GB, %s) exceed the %.1f GB of GPU "
-                   "memory Kapitsa may use here (%.0f GB of RAM).%s%s", ref.name.c_str(), need.weights / 1e9,
-                   need.formats.c_str(), budget / 1e9, ram_gb(), other ? " This one fits: kapitsa serve --model " : "",
+                   "memory Dora may use here (%.0f GB of RAM).%s%s", ref.name.c_str(), need.weights / 1e9,
+                   need.formats.c_str(), budget / 1e9, ram_gb(), other ? " This one fits: dora serve --model " : "",
                    other ? hub::short_name(*alt.model, *alt.variant).c_str() : "");
         else
           snprintf(msg, sizeof msg, "%s needs %.1f GB of GPU memory with %s, and this Mac (%.0f GB) allows %.1f GB, so it "
                    "would not start.%s%s", ref.name.c_str(), need.bytes / 1e9, need.parts.c_str(), ram_gb(),
-                   budget / 1e9, other ? " This one fits: kapitsa serve --model " : "",
+                   budget / 1e9, other ? " This one fits: dora serve --model " : "",
                    other ? hub::short_name(*alt.model, *alt.variant).c_str() : "");
         return fail(msg + nobody);
       }
@@ -1426,7 +1426,7 @@ int ni::server::run_service(Options o) {
     struct stat st;
     if (stat((opt.model_dir + "/config.json").c_str(), &st) != 0)
       return fail(ref.dir + " has no config.json. --model takes a model folder (config.json, *.safetensors, "
-                  "tokenizer.json), a model name (kapitsa --help) or a Hugging Face repo.", 2);
+                  "tokenizer.json), a model name (dora --help) or a Hugging Face repo.", 2);
   }
   if (pair_head) {  // the stage of its split: the model's files here too, the layers it gives loaded when it does
     if (stop_when_routed()) return stop_asked();
@@ -1462,7 +1462,7 @@ int ni::server::run_service(Options o) {
     if (!link) return fail("--split: " + why);
     if (opt.prefill_chunk > link->rows())
       return fail("--prefill-chunk " + std::to_string(opt.prefill_chunk) + ": the stages take at most " +
-                  std::to_string(link->rows()) + " rows a pass (kapitsa stage --prefill-chunk).");
+                  std::to_string(link->rows()) + " rows a pass (dora stage --prefill-chunk).");
     opt.prefill_chunk_cap = int(link->rows());  // a pass wider than a stage's chunk breaks the link
     Qwen4Exp::set_split({0, link->first(), link});
     std::string where;
@@ -2204,7 +2204,7 @@ int ni::server::run_service(Options o) {
     const auto eng = model_mgr->current_engine();
     if (const int gb = eng && eng->streams_experts() ? pair_ram_gb(opt.model_dir, budget, stage_chunk) : 0; gb > 0) {
       const std::string tip = ref.name + " streams its experts from this Mac's SSD. A second Mac with " +
-                              std::to_string(gb) + " GB or more that runs `kapitsa serve --model " + model_key(ref) +
+                              std::to_string(gb) + " GB or more that runs `dora serve --model " + model_key(ref) +
                               "` on this network pairs with this one, and the two then hold it in memory.";
       if (tui) ui::note(tip);
       else fprintf(stderr, "%s\n", tip.c_str());
@@ -2308,14 +2308,14 @@ static void print_plan(const hub::ModelRef& r, bool as_json) {
   printf("  folder:     %s%s\n", hub::tilde(r.dir).c_str(),
          local                ? " (yours, used as is)"
          : hub::is_current(r) ? " (downloaded)"
-         : here ? " (files here, not checked yet: `kapitsa pull` checks them against the pinned checksums and fetches "
+         : here ? " (files here, not checked yet: `dora pull` checks them against the pinned checksums and fetches "
                   "only what differs)"
                 : " (not downloaded yet)");
   if (!local) printf("  weights:    %s @ %s\n", r.repo.c_str(), r.revision.empty() ? "main" : r.revision.c_str());
   if (gguf) {
     const std::string size = hub::fmt_bytes(r.variant->gguf.size);
     printf("  file:       %s%s%s\n", r.variant->gguf.path.c_str(),
-           (hub::is_current(r) ? " (" + size + "), imported" : ", " + size + " to download, then imported (kapitsa import)").c_str(),
+           (hub::is_current(r) ? " (" + size + "), imported" : ", " + size + " to download, then imported (dora import)").c_str(),
            sized ? (": " + hub::fmt_bytes(imp.disk) + " on disk").c_str() : "");
   }
   if (r.variant) printf("  variant:    %s (%s)%s\n", r.variant->name.c_str(), r.variant->quant.c_str(),
@@ -2333,7 +2333,7 @@ static int pull(int argc, char** argv) {
   bool dry = false, as_json = false, refreshed = false;
   po.refresh = hub::Refresh::Pull;
   po.refreshed = &refreshed;
-  const char* help = "kapitsa pull --help";
+  const char* help = "dora pull --help";
   for (int i = 2; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--help" || a == "-h") {
@@ -2354,7 +2354,7 @@ static int pull(int argc, char** argv) {
       models.push_back(a);
     }
   }
-  if (models.empty()) usage_error("which model? e.g. kapitsa pull 35b", help);
+  if (models.empty()) usage_error("which model? e.g. dora pull 35b", help);
   if (!as_json && ui::can_prompt(false)) po.make_room = ui::make_room;  // out of disk space: which models to delete, asked
   EngineOptions eo;  // serve's defaults: one 32k conversation, the slots auto_slots picks (fit checks count 2)
   for (const auto& name : models) {
@@ -2387,9 +2387,9 @@ static int pull(int argc, char** argv) {
     if (term::fancy()) {
       ui::ok(term::clip(term::bold(ref.name) + " " + status + term::dim("  " + hub::tilde(ref.dir)), term::columns() - 5),
              true);
-      ui::note("kapitsa serve --model " + start + " starts it", true);
+      ui::note("dora serve --model " + start + " starts it", true);
     } else {
-      printf("%s %s in %s. Start it: kapitsa serve --model %s\n", ref.name.c_str(), status, hub::tilde(ref.dir).c_str(),
+      printf("%s %s in %s. Start it: dora serve --model %s\n", ref.name.c_str(), status, hub::tilde(ref.dir).c_str(),
              start.c_str());
     }
   }
@@ -2402,7 +2402,7 @@ static int list(int argc, char** argv) {
     const std::string a = argv[i];
     if (a == "--json") as_json = true;
     else if (a == "--help" || a == "-h") {
-      show_help(strf("kapitsa list [--json]: the models in %s, their size on disk and what they include.\n",
+      show_help(strf("dora list [--json]: the models in %s, their size on disk and what they include.\n",
                      hub::tilde(hub::models_dir()).c_str()));
       return 0;
     } else usage_error("unknown option " + a);
@@ -2439,8 +2439,8 @@ static int list(int argc, char** argv) {
           for (const auto& c : hub::catalog())
             for (const auto& var : c.variants)
               if (m.name == c.name + "-" + var.name || m.name == hub::legacy_dir_name(c, var)) cat = hub::short_name(c, var);
-        what = !cat.empty() ? "not checked yet: `kapitsa pull " + cat + "` checks it against the pinned checksums"
-                            : "incomplete: `kapitsa pull " + m.name + "` continues it";
+        what = !cat.empty() ? "not checked yet: `dora pull " + cat + "` checks it against the pinned checksums"
+                            : "incomplete: `dora pull " + m.name + "` continues it";
       }
       if (m.reclaimable_bytes) {
         if (m.repair_only) what.clear();
@@ -2462,14 +2462,14 @@ static int list(int argc, char** argv) {
       more += b;
     }
   if (!more.empty())
-    printf("\n%s: %s.\n`kapitsa pull MODEL` downloads one; `kapitsa serve --model MODEL` downloads and starts it.\n",
+    printf("\n%s: %s.\n`dora pull MODEL` downloads one; `dora serve --model MODEL` downloads and starts it.\n",
            v.empty() ? "Available" : "Also available", more.c_str());
   return 0;
 }
 
 static int rm(int argc, char** argv) {
   if (argc < 3 || !strcmp(argv[2], "--help") || !strcmp(argv[2], "-h")) {
-    show_help(strf("kapitsa rm MODEL...: deletes downloaded models from %s.\n", hub::tilde(hub::models_dir()).c_str()));
+    show_help(strf("dora rm MODEL...: deletes downloaded models from %s.\n", hub::tilde(hub::models_dir()).c_str()));
     return argc < 3 ? 2 : 0;
   }
   for (int i = 2; i < argc; ++i) {
@@ -2495,7 +2495,7 @@ static int rm(int argc, char** argv) {
       }
     }
     if (ref.kind == hub::ModelRef::kLocal && ref.dir.rfind(hub::models_dir() + "/", 0) != 0)
-      return fail(ref.dir + " is a folder of yours, not a downloaded model: kapitsa rm leaves it alone.", 2);
+      return fail(ref.dir + " is a folder of yours, not a downloaded model: dora rm leaves it alone.", 2);
     hub::CacheRemoval result;
     try {
       result = hub::remove_cached_model(ref.dir, ref.kind == hub::ModelRef::kRepo && !ref.revision.empty() ? &ref : nullptr);
@@ -2527,9 +2527,9 @@ static int mtp_sidecar(int argc, char** argv) {
   }
   if (src.empty() || out.empty() || (hidden != "post_norm" && hidden != "pre_norm")) {
     fprintf(stderr,
-            "usage: kapitsa mtp-sidecar <hf repo | local dir of HF safetensors> <out mtp.safetensors> [--revision REV]\n"
+            "usage: dora mtp-sidecar <hf repo | local dir of HF safetensors> <out mtp.safetensors> [--revision REV]\n"
             "                           [--hidden post_norm|pre_norm]\n"
-            "Builds Kapitsa's MTP sidecar from an official Qwen3.5 checkpoint's mtp.* tensors, byte for byte what\n"
+            "Builds Dora's MTP sidecar from an official Qwen3.5 checkpoint's mtp.* tensors, byte for byte what\n"
             "tools/mtp_sidecar.py writes (a repo is read at REV, default main, by range requests).\n");
     return 2;
   }
@@ -2565,7 +2565,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (cmd == "--version" || cmd == "-v" || cmd == "version") {
-    printf("kapitsa %s%s%s%s\n", kVersion, *KAPITSA_GIT ? " (" : "", KAPITSA_GIT, *KAPITSA_GIT ? ")" : "");
+    printf("dora %s%s%s%s\n", kVersion, *KAPITSA_GIT ? " (" : "", KAPITSA_GIT, *KAPITSA_GIT ? ")" : "");
     return 0;
   }
   if (cmd == "serve") return serve(argc, argv, 2);

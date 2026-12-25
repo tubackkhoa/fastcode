@@ -1230,7 +1230,7 @@ void Encoder::commit() {
   if (what.find("ImpactingInteractivity") == std::string::npos) fatal("GPU error: %s", what.c_str());
   const char* relax = getenv("AGX_RELAX_CDM_CTXSTORE_TIMEOUT");
   fatal("GPU error: %s. macOS stopped this work because it kept the GPU from the display too long; a long prompt on a "
-        "Mac with its display on can do that (AGX_RELAX_CDM_CTXSTORE_TIMEOUT=%s here, which Kapitsa sets to 1 unless "
+        "Mac with its display on can do that (AGX_RELAX_CDM_CTXSTORE_TIMEOUT=%s here, which Dora sets to 1 unless "
         "you set it). Please report it with the prompt length and your Mac.",
         what.c_str(), relax ? relax : "unset");
 }

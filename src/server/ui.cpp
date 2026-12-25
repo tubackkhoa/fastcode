@@ -159,7 +159,7 @@ void home(const std::string& version) {
   std::string tagline = "blazing fast Apple Silicon optimized inference engine built for Qwen and Nemotron";
   if (width(tagline) > room) tagline = "blazing fast Apple Silicon engine for Qwen and Nemotron";
   if (width(tagline) > room) tagline = "built for Qwen and Nemotron on Apple Silicon";
-  const std::vector<std::string> head = {badge(" kapitsa ") + "  " + dim(version), tagline, dim(this_mac())};
+  const std::vector<std::string> head = {badge(" dora ") + "  " + dim(version), tagline, dim(this_mac())};
   const hub::CatalogModel* best = best_here();
   fputs("\n", stdout);
   fflush(stdout);
@@ -173,9 +173,9 @@ void home(const std::string& version) {
   o.push_back("");
 
   o.push_back(section("Get started"));
-  two_columns(o, {{"kapitsa serve", "pick a model and start it" + (best ? " (the best here: " + hub::short_name(*best) + ")" : std::string())},
-                  {"kapitsa serve --model 27b", "start that one (downloaded the first time)"},
-                  {"kapitsa claude", "Claude Code on it, in one command"}},
+  two_columns(o, {{"dora serve", "pick a model and start it" + (best ? " (the best here: " + hub::short_name(*best) + ")" : std::string())},
+                  {"dora serve --model 27b", "start that one (downloaded the first time)"},
+                  {"dora claude", "Claude Code on it, in one command"}},
               4, W);
   paragraph(o, "Chat at http://127.0.0.1:8000  " + std::string(kDot) + "  OpenAI and Anthropic APIs at /v1", 4, W, dim);
   o.push_back("");
@@ -230,7 +230,7 @@ void home(const std::string& version) {
   o.push_back(legend.empty() || edge > W ? title : title + std::string(size_t(edge - width(title) - width(legend)), ' ') + legend);
   for (auto& l : table) o.push_back(l);
   {
-    const std::string pick = dim("pick one: ") + "kapitsa serve --model 35b:6bit" + dim(std::string("  ") + kDot + "  bf16 = full precision");
+    const std::string pick = dim("pick one: ") + "dora serve --model 35b:6bit" + dim(std::string("  ") + kDot + "  bf16 = full precision");
     o.push_back("    " + (width(pick) <= W - 5 ? pick : dim("pick one: ") + "--model 35b:6bit"));
   }
   paragraph(o, "or any Qwen3.5-family MLX repo (org/name), a model folder, or a .gguf file", 4, W, dim);
@@ -249,7 +249,7 @@ void home(const std::string& version) {
     for (const A& a : agents) cw = std::max(cw, width(a.cmd) + 8), nw2 = std::max(nw2, width(a.name));
     for (const A& a : agents) {
       const bool have = !find_in_path(a.cmd).empty();
-      std::string l = "    " + left(bold(std::string("kapitsa ") + a.cmd), cw) + "   " + left(a.name, nw2) + "   ";
+      std::string l = "    " + left(bold(std::string("dora ") + a.cmd), cw) + "   " + left(a.name, nw2) + "   ";
       if (have) {
         l += accent(kOn) + " installed";
         o.push_back(l);
@@ -274,13 +274,13 @@ void home(const std::string& version) {
                   {"rm", "delete a downloaded model"},
                   {"import", "convert a GGUF (LM Studio, Ollama, llama.cpp) into a model"},
                   {"doctor", "this Mac's GPU and memory, and which models fit"},
-                  {"cluster", "the Macs on this network that run Kapitsa, and what they serve"},
+                  {"cluster", "the Macs on this network that run Dora, and what they serve"},
                   {"bench", "benchmark this Mac and add it to the community results"},
-                  {"update", "update Kapitsa to its latest release (it also updates itself)"}},
+                  {"update", "update Dora to its latest release (it also updates itself)"}},
               4, W);
-  paragraph(o, "kapitsa <command> --help shows its options.", 4, W, dim);
+  paragraph(o, "dora <command> --help shows its options.", 4, W, dim);
   o.push_back("");
-  paragraph(o, "Models in " + hub::tilde(hub::models_dir()) + " (KAPITSA_HOME)  " + kDot + "  " + kRepoUrl, 2, W, dim);
+  paragraph(o, "Models in " + hub::tilde(hub::models_dir()) + " (DORA_HOME)  " + kDot + "  " + kRepoUrl, 2, W, dim);
   o.push_back("");
   print(o);
 }
@@ -407,8 +407,8 @@ void list() {
         struct stat st {};
         const bool adopt = !r.alias.empty() && stat((m.dir + "/.kapitsa").c_str(), &st) != 0;
         r.mark = warn("◐");
-        r.what = adopt ? dim("not checked yet: ") + "kapitsa pull " + r.alias + dim(" checks it")
-                       : dim("incomplete: ") + "kapitsa pull " + (r.alias.empty() ? m.name : r.alias) + dim(" continues it");
+        r.what = adopt ? dim("not checked yet: ") + "dora pull " + r.alias + dim(" checks it")
+                       : dim("incomplete: ") + "dora pull " + (r.alias.empty() ? m.name : r.alias) + dim(" continues it");
       }
       if (m.reclaimable_bytes) {
         if (m.repair_only) r.what.clear();
@@ -429,7 +429,7 @@ void list() {
   o.push_back(gap >= 3 ? title + std::string(size_t(gap), ' ') + legend : title);
   precisions(o, W);
   o.push_back("");
-  paragraph(o, "kapitsa pull 35b:6bit downloads one  " + std::string(kDot) + "  kapitsa serve --model 35b:6bit starts it", 2,
+  paragraph(o, "dora pull 35b:6bit downloads one  " + std::string(kDot) + "  dora serve --model 35b:6bit starts it", 2,
             W, dim);
   o.push_back("");
   print(o);
@@ -468,7 +468,7 @@ void plan(const hub::ModelRef& r, uint64_t imported_bytes) {
   for (const auto& [k, v] : rows) o.push_back("    " + left(dim(k), 11) + clip(v, W - 15));
   if (here) {
     o.push_back("");
-    paragraph(o, "kapitsa pull checks these files against the pinned checksums and fetches only what differs.", 2, W, dim);
+    paragraph(o, "dora pull checks these files against the pinned checksums and fetches only what differs.", 2, W, dim);
   }
   o.push_back("");
   print(o);
@@ -506,7 +506,7 @@ bool worth_showing(const std::string& m) {
 
 void serve_sink(int level, const char* msg) {
   const std::string m = msg;
-  const std::string text = std::string("[kapitsa] ") + (level == 0 ? "fatal: " : "") + m;
+  const std::string text = std::string("[dora] ") + (level == 0 ? "fatal: " : "") + m;
   {
     std::lock_guard<std::mutex> lk(g_log.mu);
     if (g_log.f) {
@@ -587,7 +587,7 @@ void network_lines(std::vector<std::string>& o, const Network& n, int W) {
 
 // The card's last lines
 void closing(std::vector<std::string>& o, const std::string& log) {
-  o.push_back("  " + dim(std::string(kArrow) + " ") + bold("kapitsa claude") + dim(" in another terminal codes with it"));
+  o.push_back("  " + dim(std::string(kArrow) + " ") + bold("dora claude") + dim(" in another terminal codes with it"));
   o.push_back("  " + dim(std::string(kArrow) + " " + (log.empty() ? "" : "Log " + hub::tilde(log) + "  " + kDot + "  ") +
                          "Ctrl+C stops"));
   o.push_back("");
@@ -609,7 +609,7 @@ void serve_begin(bool verbose) {
 }
 
 void serve_header(const std::string& version) {
-  print({"", "  " + badge(" kapitsa ") + "  " + dim(version + "  " + kDot + "  serve")});
+  print({"", "  " + badge(" dora ") + "  " + dim(version + "  " + kDot + "  serve")});
 }
 
 std::string serve_log_file(int port) {
@@ -624,7 +624,7 @@ std::string serve_log_file(int port) {
   const time_t now = time(nullptr);
   char at[64];
   strftime(at, sizeof at, "%Y-%m-%d %H:%M:%S", localtime(&now));
-  fprintf(g_log.f, "kapitsa serve on port %d, started %s\n", port, at);
+  fprintf(g_log.f, "dora serve on port %d, started %s\n", port, at);
   for (const auto& l : g_log.pending) fprintf(g_log.f, "%s\n", l.c_str());
   g_log.pending.clear();
   fflush(g_log.f);
@@ -762,10 +762,10 @@ void ready(const Ready& r) {
 
 std::string network_line(const Network& n) {
   if (!n.visible) return "";
-  std::string s = "Visible to Kapitsa on this network as " + n.name +
+  std::string s = "Visible to Dora on this network as " + n.name +
                   (n.api_key ? " (its API needs the key; --private hides it)" : " (no password; --private hides it)");
-  if (n.others > 0) s += std::string(" ") + kDot + " " + std::to_string(n.others) + (n.others == 1 ? " other Mac" : " other Macs") + ": kapitsa cluster";
-  else if (n.others == 0) s += std::string(" ") + kDot + " kapitsa cluster lists the Macs on it";
+  if (n.others > 0) s += std::string(" ") + kDot + " " + std::to_string(n.others) + (n.others == 1 ? " other Mac" : " other Macs") + ": dora cluster";
+  else if (n.others == 0) s += std::string(" ") + kDot + " dora cluster lists the Macs on it";
   return s;
 }
 

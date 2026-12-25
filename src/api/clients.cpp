@@ -91,7 +91,7 @@ AgentLaunch codex(const std::string& path, const AgentServer& s, const std::vect
   const std::vector<std::string> cfg = {
       "model=" + toml_string(s.model),
       "model_provider=\"kapitsa\"",
-      "model_providers.kapitsa={name=\"Kapitsa\",base_url=" + toml_string(s.base_url + "/v1") +
+      "model_providers.kapitsa={name=\"Dora\",base_url=" + toml_string(s.base_url + "/v1") +
           ",env_key=\"KAPITSA_API_KEY\",wire_api=\"responses\"}",
       "model_context_window=" + std::to_string(s.context),
       // compact before the window is full: the rest is room for the reply and the compaction itself
@@ -151,7 +151,7 @@ AgentLaunch opencode(const std::string& path, const AgentServer& s, const std::v
   for (const char* e : {"none", "low", "medium", "high"}) variants[e] = {{"reasoningEffort", e}};
   providers["kapitsa"] = {
       {"npm", "@ai-sdk/openai-compatible"},
-      {"name", "Kapitsa"},
+      {"name", "Dora"},
       // no timeouts: the server sends its headers at once and a chunk every 15 s of a wait or a long prefill, which
       // resets opencode's chunkTimeout (5 min in 1.19, 15 in 2.x); its whole-request timeout has no default
       {"options", {{"baseURL", s.base_url + "/v1"}, {"apiKey", s.api_key.empty() ? "kapitsa" : s.api_key}}},
@@ -201,7 +201,7 @@ export default function (pi) {
     if (Array.isArray(all) && all.length) list = all;
   } catch {}
   pi.registerProvider("kapitsa", {
-    name: "Kapitsa",
+    name: "Dora",
     baseUrl: env.KAPITSA_PI_BASE_URL,
     api: "anthropic-messages",
     apiKey: "$KAPITSA_API_KEY",
@@ -209,7 +209,7 @@ export default function (pi) {
       const context = Number(m.context) || 32768;
       return {
         id: m.id,
-        name: m.id + " (Kapitsa)",
+        name: m.id + " (Dora)",
         reasoning: true,
         input: ["text", "image"],
         contextWindow: context,

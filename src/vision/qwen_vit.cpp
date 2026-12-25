@@ -48,7 +48,7 @@ bool QwenViT::supports(const std::string& dir, QwenViTConfig* c) {
   q.image_token = root.value("image_token_id", q.image_token);
   if (v.contains("deepstack_visual_indexes") && v["deepstack_visual_indexes"].is_array() &&
       !v["deepstack_visual_indexes"].empty()) {
-    logi("vision: %s has deepstack vision layers, which Kapitsa does not run: images are off", dir.c_str());
+    logi("vision: %s has deepstack vision layers, which Dora does not run: images are off", dir.c_str());
     return false;
   }
   const json t = root.contains("text_config") ? root["text_config"] : root;
@@ -57,7 +57,7 @@ bool QwenViT::supports(const std::string& dir, QwenViTConfig* c) {
   const int hd = q.heads > 0 && q.hidden % q.heads == 0 ? q.hidden / q.heads : 0;
   if (q.out_hidden != t.value("hidden_size", 0) || !vit_attention_has(hd) || q.in_ch != 3 || q.merge != 2 ||
       q.hidden % 64) {
-    logi("vision: %s has a vision tower of a shape Kapitsa does not run (hidden %d, %d heads, out %d): images are off",
+    logi("vision: %s has a vision tower of a shape Dora does not run (hidden %d, %d heads, out %d): images are off",
          dir.c_str(), q.hidden, q.heads, q.out_hidden);
     return false;
   }

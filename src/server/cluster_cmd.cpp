@@ -17,17 +17,17 @@ namespace ni {
 namespace {
 
 const char* const kHelp =
-    "kapitsa cluster [--json] [--watch] [--peer HOST[:PORT]]\n\n"
-    "The Macs on this network that run Kapitsa, found in about 2 seconds: this Mac first, then the others, each with\n"
+    "dora cluster [--json] [--watch] [--peer HOST[:PORT]]\n\n"
+    "The Macs on this network that run Dora, found in about 2 seconds: this Mac first, then the others, each with\n"
     "its chip and memory, the model it serves, how it runs it (in memory, streaming experts from the SSD, or as a proxy\n"
     "to another Mac), its recent decode speed, and the link to it with the round trip.\n\n"
     "  --json    the same as JSON: this Mac, and each server as its GET /cluster describes it, with the link\n"
     "  --watch   keep it up to date until Ctrl+C\n"
     "  --peer    another Mac's server by address, where the network blocks Bonjour between Macs (office Wi-Fi);\n"
-    "            also KAPITSA_PEERS (comma-separated) and ~/.cache/kapitsa/peers (one per line)\n\n"
-    "Every kapitsa serve is visible to the other Macs on its network, with no password (--private hides it). A Mac that\n"
+    "            also KAPITSA_PEERS (comma-separated) and ~/.cache/dora/peers (one per line)\n\n"
+    "Every dora serve is visible to the other Macs on its network, with no password (--private hides it). A Mac that\n"
     "would not hold a model whole sends its requests to a Mac listed here that runs it whole (--local runs it on the Mac\n"
-    "itself). kapitsa macs is the same command.\n";
+    "itself). dora macs is the same command.\n";
 
 volatile sig_atomic_t g_stop = 0;
 void on_stop(int) { g_stop = 1; }
@@ -56,7 +56,7 @@ std::vector<std::string> screen(const cluster::MacInfo& here, const std::vector<
   std::set<std::string> others;
   for (const auto& p : peers)
     if (!p.this_mac()) others.insert(p.name);
-  std::vector<std::string> o = {"", "  " + bold("Macs running Kapitsa on this network") +
+  std::vector<std::string> o = {"", "  " + bold("Macs running Dora on this network") +
                                         dim(others.empty() ? "" : "  " + std::to_string(others.size() + 1) + " Macs"), ""};
   for (const auto& l : cluster::format_table(here, peers, width)) o.push_back(l);
   o.push_back("");
@@ -66,12 +66,12 @@ std::vector<std::string> screen(const cluster::MacInfo& here, const std::vector<
   };
   if (!error.empty()) say("Bonjour: " + error + ".", warn);
   if (others.empty()) {
-    say("No other Mac on this network runs Kapitsa. On another Mac: kapitsa serve, on the same Wi-Fi or Ethernet as "
+    say("No other Mac on this network runs Dora. On another Mac: dora serve, on the same Wi-Fi or Ethernet as "
         "this one (every server is visible unless started with --private).", dim);
     say("macOS asks once whether the terminal app may find devices on the local network: if it was refused, allow it in "
         "System Settings > Privacy & Security > Local Network, on each Mac.", dim);
   } else {
-    say("A Mac that would not hold a model whole sends its requests to one that runs it whole: kapitsa serve --model "
+    say("A Mac that would not hold a model whole sends its requests to one that runs it whole: dora serve --model "
         "NAME on it (--local keeps the model there).", dim);
   }
   o.push_back("");
@@ -92,14 +92,14 @@ int run_cluster(int argc, char** argv, int first) {
     if (a == "--json") json = true;
     else if (a == "--watch" || a == "-w") watch = true;
     else if (a == "--peer" && i + 1 < argc) cluster::add_peer(argv[++i]);
-    else usage_error("unknown option " + a, "kapitsa cluster --help");
+    else usage_error("unknown option " + a, "dora cluster --help");
   }
   const bool fancy = term::fancy() && !json;
   const cluster::MacInfo here = cluster::this_mac();
   cluster::Browser browser;
   {
     std::unique_ptr<term::Spinner> sp;
-    if (fancy) sp = std::make_unique<term::Spinner>("Looking for Macs running Kapitsa on this network");
+    if (fancy) sp = std::make_unique<term::Spinner>("Looking for Macs running Dora on this network");
     browser.wait(2);
     if (sp) sp->done();
   }

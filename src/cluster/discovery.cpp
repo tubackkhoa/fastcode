@@ -271,7 +271,7 @@ std::string link_to(const std::string& ipv4) {
 std::string bonjour_error(int code) {
   switch (code) {
     case kDNSServiceErr_PolicyDenied:
-      return "macOS does not let the app that runs kapitsa use the local network (System Settings > Privacy & Security > "
+      return "macOS does not let the app that runs dora use the local network (System Settings > Privacy & Security > "
              "Local Network)";
     case kDNSServiceErr_ServiceNotRunning: return "Bonjour (mDNSResponder) is not running";
     default: return "Bonjour error " + std::to_string(code);

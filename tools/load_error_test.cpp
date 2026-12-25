@@ -52,7 +52,7 @@ static void child_fails(const char* self, const char* mode, const char* path = "
   while ((n = read(pipefd[0], buf, sizeof buf)) > 0) text.append(buf, size_t(n));
   close(pipefd[0]); int status = 0; CHECK(waitpid(pid, &status, 0) == pid);
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 1);
-  CHECK(text.find("[kapitsa] fatal: ") != std::string::npos);
+  CHECK(text.find("[dora] fatal: ") != std::string::npos);
 }
 // Pages of `path` in the page cache
 static size_t cached_pages(const std::string& path) {

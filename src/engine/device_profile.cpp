@@ -347,7 +347,7 @@ std::string format_profile(const DeviceProfile& p, bool as_json) {
     return o.str();
   }
   std::ostringstream o;
-  o << "Kapitsa profile\n";
+  o << "Dora profile\n";
   o << "  chip class: " << chip_class_name(p.chip) << "\n";
   o << "  Mac: " << mac_line(p) << "\n";
   o << "  defaults (the call sites read this table; env overrides apply at the site):\n";
