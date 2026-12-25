@@ -3442,6 +3442,7 @@ void Qwen35::enc_moe_prefill(Encoder& e, const Layer& L, int T, const Buffer& xb
   enc_proj(e, {{&L.router, rlog_, false}, {&L.shared_gate, slog_, false}}, xh_, T);
   kp::Topk tp{uint32_t(cfg_.experts), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   enc_topk_rows(e, tp.E, tp.k, tp.norm != 0, T);
+  route_note(e, L, T);
   const int per_expert = P / cfg_.experts;
   // 16-row tiles measured fastest for expert GEMMs at every chunk size (32-row tiles hit a
   // 2-3 TFLOP/s pathology on M4 Pro; 64-row tiles waste more rows in partial tiles).

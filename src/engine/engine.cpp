@@ -8,6 +8,7 @@
 #include "engine/reasoning_memory.h"
 #include "engine/think_control.h"
 #include "engine/tool_args.h"
+#include "model/copy_forms.h"
 #include "model/copy_lane.h"
 #include "model/flint_kv.h"
 #include "model/hy4_flash.h"
@@ -4970,7 +4971,29 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
     }();
     const int copy_max = copy_on && !gm ? std::min(q35_->copy_draft_rows(), Qwen35::kMaxVerify - 1) : 0;
     CopyLane lane;
-    long copy_cycles = 0, copy_taken = 0;
+    long copy_cycles = 0, copy_taken = 0, copy_listed = 0;
+    const auto copy_t0 = std::chrono::steady_clock::now();
+    double copy_ms = 0;
+    static const bool copy_listings = [] {  // NI_KFLASH_COPY_LISTINGS=0: the conversation's own tokens only
+      const char* v = kenv("COPY_LISTINGS");
+      return !(v && *v && atoi(v) == 0);
+    }();
+    if (copy_max > 0 && copy_listings) {
+      // file listings of the prompt without their line numbers: what an edit quotes (copy_forms.h)
+      std::lock_guard<std::mutex> lk(copy_listings_mu_);
+      for (std::string& b : numbered_blocks(tok_.decode(std::vector<int>(s.tokens(), s.tokens() + n)))) {
+        auto it = copy_listings_.find(b);
+        if (it == copy_listings_.end()) {
+          if (copy_listings_bytes_ + b.size() > (size_t(8) << 20)) copy_listings_.clear(), copy_listings_bytes_ = 0;
+          copy_listings_bytes_ += b.size();
+          std::vector<int> ids = tok_.encode(b);
+          it = copy_listings_.emplace(std::move(b), std::move(ids)).first;
+        }
+        lane.add_source(it->second.data(), int(it->second.size()));
+        copy_listed += long(it->second.size());
+      }
+      copy_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - copy_t0).count();
+    }
     bool go = handle(s.tokens()[n]);
     while (go) {
       const int fr = tc_inline ? tc.free_rows() : 0x7fffffff;  // unmasked samples this cycle may keep
@@ -5070,7 +5093,17 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
         yield_turn(res);
       }
     }
-    if (copy_cycles) logi("KFlash: copy lane: %ld cycles, %.1f tokens copied a cycle", copy_cycles, double(copy_taken) / double(copy_cycles));
+    // NI_TOKEN_DUMP=FILE (measuring): each reply's tokens, prompt included: int32 prompt tokens, all tokens, the ids
+    if (const char* td = getenv("NI_TOKEN_DUMP"); td && *td) {
+      if (FILE* f = fopen(td, "ab")) {
+        const int32_t h[2] = {int32_t(n), int32_t(P + 1)};
+        fwrite(h, 4, 2, f);
+        fwrite(s.tokens(), 4, size_t(P + 1), f);
+        fclose(f);
+      }
+    }
+    if (copy_cycles) logi("KFlash: copy lane: %ld cycles, %.1f tokens copied a cycle%s", copy_cycles, double(copy_taken) / double(copy_cycles),
+                          copy_listed ? (", " + std::to_string(copy_listed) + " tokens of numbered listings read in " + std::to_string(int(copy_ms + 0.5)) + " ms").c_str() : "");
     // finish: history rows for the last committed rows, then fold the tape into the state
     auto e3 = g.begin();
     if (c > 0 && P - c >= 0) q35_->encode_mtp(*e3, s, P - c, c, P - c + 1, hsrc, h_row0, -1);

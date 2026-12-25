@@ -22,7 +22,7 @@ Changes from Kapitsa:
 - Qwen4-35B-A3B checks its drafts on faster 8-row kernels and drafts 3 tokens deep on Macs without matrix units
   (`NI_ROWS8`). Some temperature-0 replies differ from Kapitsa's at near-ties.
 - Text that repeats the conversation, such as a file being rewritten, is drafted by copying it (`NI_KFLASH_COPY`,
-  `src/model/copy_lane.h`).
+  `src/model/copy_lane.h`). Files an agent read with line numbers are copied without them (`src/model/copy_forms.h`).
 - The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).
 - Self-update and submitting benchmark results are off. Internal names, the API and the `KAPITSA_*` settings are unchanged.
 

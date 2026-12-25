@@ -73,7 +73,7 @@ build/gemm_slices_test                       # a large GEMM's 2048-row slices an
 build/kv_grow_test                           # how far a conversation's KV cache grows in the memory budget, its copy counted (src/model/kv_grow.h)
 build/device_profile_test                    # chip class and the default table from injected facts (src/engine/device_profile.h)
 build/sample_topk_test --cpu                 # which top_k the two-pass sampler takes and which the whole vocabulary (src/model/sampler.h); without --cpu: the GPU draws
-build/copy_lane_test                         # KFlash's copy lane: drafts copied from earlier in the conversation (src/model/copy_lane.h)
+build/copy_lane_test                         # KFlash's copy lane: drafts copied from the conversation and its numbered file listings (src/model/copy_lane.h, copy_forms.h)
 build/slot_policy_test                       # when a short prompt extends all live rows in an idle slot (src/engine/slot_policy.h)
 build/qwen4_config_test                      # what a Qwen 4 config asks that Flash-Next's path does not run (src/model/qwen4_config.h)
 build/qwen4_layout_test                      # where a Qwen 4 folder keeps its n-gram table and MTP head, an affine injection as bf16 (src/model/qwen4_layout.h)

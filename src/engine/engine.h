@@ -746,6 +746,11 @@ class Engine {
   vision::Prompt expand_images(const std::vector<int>& ids, const std::vector<vision::Prepared>& images,
                                int* index = nullptr) const;
   Tokenizer tok_;
+  // KFlash's copy lane: the tokens of the prompt's numbered listings (copy_forms.h), kept between requests because a
+  // conversation sends the same file reads again each turn. In memory only; cleared past 8 MB of text and with the model
+  std::unordered_map<std::string, std::vector<int>> copy_listings_;
+  size_t copy_listings_bytes_ = 0;
+  std::mutex copy_listings_mu_;
   std::unique_ptr<minja::chat_template> tmpl_;
   std::vector<Slot> slots_;
   TurnLock turn_;            // the GPU turn: engine state and the model are used by its holder only

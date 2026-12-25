@@ -882,6 +882,12 @@ class Qwen35 : public Model {
   Buffer cand_v_, cand_i_, sprob_;
   // prefill-only
   Buffer mtp_e_, mtp_u_, mtp_x_, mtp_post_, xrn_, samp_, dlog_, ue_, uw_, un_, mh_;
+  // NI_ROUTE_DUMP=FILE (measuring): every trunk pass's routed expert ids, one record a pass: int32 rows, layers, k,
+  // then ids[layers][rows][k]. Sizes an expert cache offline (which experts a session needs, how often)
+  void route_note(Encoder& e, const Layer& L, int rows);
+  Buffer rstat_;
+  FILE* rdump_ = nullptr;
+  int rdump_rows_ = 0;
   Buffer xh_, hh_, ridx_, rwts_, spair_, stok_, tiles_, ntiles_, hg_, hu_, hhalf_, yd_, sgb_, sub_, ys_;
   // NI_HC_PRECOMB (Qwen4Exp's prefill; default on for the Q2_0-expert pack, off for the 4-bit pack): the MoE's moe_combine dispatch is skipped and its
   // sum computed inside the next gated residual (hc_pre_comb). arm_: the caller's next combine folds;

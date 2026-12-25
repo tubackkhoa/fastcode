@@ -915,6 +915,28 @@ void Qwen35::enc_attn_rows(Encoder& e, const Seq& s, const Layer& L, const Buffe
 }
 
 // MoE block for R rows: x += moe(norm(x)).
+void Qwen35::route_note(Encoder& e, const Layer& L, int rows) {
+  static const char* const path = getenv("NI_ROUTE_DUMP");
+  if (!path || !*path) return;
+  const int li = int(&L - layers_.data()), nl = int(layers_.size()), k = cfg_.top_k;
+  if (li < 0 || li >= nl) return;
+  const size_t cap = size_t(std::max(tmax_, kMaxVerify)), row = size_t(k) * 4;
+  if (!rstat_.mtl) {
+    rstat_ = Gpu::get().alloc(size_t(nl) * cap * row, "route_dump");
+    rdump_ = fopen(path, "wb");
+    if (!rdump_) fatal("NI_ROUTE_DUMP: can't write %s", path);
+  }
+  if (size_t(rows) > cap) return;
+  enc_copy(e, ridx_.view(0, size_t(rows) * row), rstat_.view(size_t(li) * cap * row, size_t(rows) * row));
+  if (li != nl - 1) return;
+  e.on_completed([this, rows, nl, k, cap, row] {
+    const int32_t h[3] = {rows, nl, k};
+    fwrite(h, 4, 3, rdump_);
+    for (int l = 0; l < nl; ++l) fwrite(static_cast<const char*>(rstat_.ptr()) + size_t(l) * cap * row, row, size_t(rows), rdump_);
+    fflush(rdump_);
+  });
+}
+
 void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bool mtp_layer, const Buffer* in) {
   const int D = cfg_.hidden, k = cfg_.top_k;
   if (in && in->mtl != xrn_.mtl) fatal("enc_moe_rows: the input rows must be xrn_");
@@ -929,6 +951,7 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   e.buf(0, rlog_); e.buf(1, slog_); e.buf(2, ridx_); e.buf(3, rwts_);
   e.val(4, tp);
   e.dispatch(R, 1, 1, 32);
+  if (!mtp_layer) route_note(e, L, R);
   if (L.eg.iq) {  // llama.cpp's IQ blocks (qwen35_iq.cpp)
     enc_moe_iq_rows(e, L, R, x);
     return;
