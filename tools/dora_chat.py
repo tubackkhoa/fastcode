@@ -1,6 +1,7 @@
 """Chat page for Dora, the kapitsa fork tuned for the M1.
 
     python dora_chat.py               # Qwen3.5-4B with the draft model (KFlash), fastest
+    python dora_chat.py --model qwen4 # Qwen4-35B-A3B: stronger, slower, about 24 GB of RAM
     python dora_chat.py --mode mtp    # the model's own multi-token prediction head
     python dora_chat.py --mode plain  # one token at a time
     python dora_chat.py --no-memory   # without long-term memory
@@ -51,6 +52,18 @@ MODE_NAMES = {
     "draft": "KFlash (draft model)",
     "mtp": "MTP (built-in head)",
     "plain": "None, one token at a time",
+}
+
+# Short names for --model that need more than Dora's own. Qwen4-35B-A3B drafts with its
+# built-in head. The first folder found is used: tools/qwen4_mtp_update.py makes the
+# faster one, with Qwen's newer head, from the second
+DORA_HOME = (
+    os.environ.get("DORA_HOME") or os.environ.get("KAPITSA_HOME") or "~/.cache/dora"
+)
+QWEN4 = {
+    "name": "Qwen4-35B-A3B",
+    "folders": ["qwen4-35b-a3b-4bit-mtp1207", "nace-ai--Qwen4-35B-A3B-MLX-4bit"],
+    "repo": "nace-ai/Qwen4-35B-A3B-MLX-4bit",
 }
 
 SYSTEM_PROMPT = (
@@ -125,7 +138,19 @@ def mac_memory_used():
 # ---------------------------------------------------------------- model
 
 
-def count_parameters(path, bits):
+def find_qwen4():
+    """The folder of a downloaded Qwen4-35B-A3B."""
+    models = os.path.join(os.path.expanduser(DORA_HOME), "models")
+    for name in QWEN4["folders"]:
+        if os.path.exists(os.path.join(models, name, "config.json")):
+            return os.path.join(models, name)
+    sys.exit(
+        "Qwen4-35B-A3B is not downloaded (35 GB). Get it with:\n"
+        f"  {os.path.normpath(DORA)} pull {QWEN4['repo']}"
+    )
+
+
+def count_parameters(path, quant):
     """Parameters of the language model, read from the safetensors header."""
     with open(path, "rb") as file:
         header = json.loads(file.read(struct.unpack("<Q", file.read(8))[0]))
@@ -136,7 +161,9 @@ def count_parameters(path, bits):
             continue
         if name.endswith((".scales", ".biases")):
             continue
-        # Quantized weights are packed into 32-bit words
+        # Quantized weights are packed into 32-bit words. A layer may have its own format
+        module = quant.get(name.removesuffix(".weight"))
+        bits = (module if isinstance(module, dict) else quant).get("bits") or 4
         per_item = 32 // bits if tensor["dtype"] == "U32" else 1
         total += math.prod(tensor["shape"]) * per_item
     return total
@@ -152,7 +179,9 @@ def describe_model(folder):
         "class": config["architectures"][0],
         "layers": text.get("layer_types") or [],
         "hidden": text["hidden_size"],
-        "ffn": text.get("intermediate_size"),
+        "ffn": text.get("intermediate_size") or text.get("moe_intermediate_size"),
+        "experts": text.get("num_experts"),
+        "active_experts": text.get("num_experts_per_tok"),
         "heads": text["num_attention_heads"],
         "kv_heads": text.get("num_key_value_heads"),
         "vocab": text["vocab_size"],
@@ -161,9 +190,15 @@ def describe_model(folder):
         "bits": quant.get("bits"),
         "group": quant.get("group_size"),
     }
-    weights = os.path.join(folder, "model.safetensors")
-    if os.path.exists(weights):
-        info["parameters"] = count_parameters(weights, info["bits"] or 4)
+    formats = [quant, *(q for q in quant.values() if isinstance(q, dict))]
+    if info["experts"]:  # The experts often have fewer bits than the rest
+        info["expert_bits"] = min((q["bits"] for q in formats if q.get("bits")), default=None)
+    # One file, or numbered parts
+    weights = [f for f in os.listdir(folder) if re.fullmatch(r"model(-\d+-of-\d+)?\.safetensors", f)]
+    if weights:
+        info["parameters"] = sum(
+            count_parameters(os.path.join(folder, name), quant) for name in weights
+        )
     return info
 
 
@@ -173,8 +208,8 @@ def describe_model(folder):
 class Dora:
     """Runs `dora serve` as a child process on a private port."""
 
-    def __init__(self, model, mode, context, slots):
-        self.mode, self.context = mode, context
+    def __init__(self, model, mode, context, slots, name=None):
+        self.mode, self.context, self.name = mode, context, name
         self.port = free_port()
         env = dict(
             os.environ,
@@ -238,7 +273,7 @@ class Dora:
     def _describe(self, active):
         log = "\n".join(self.log)
         info = {
-            "name": active["display_name"],
+            "name": self.name or active["display_name"],
             "quant": active.get("quant"),
             "context": active.get("context_length") or self.context,
             "mode": MODE_NAMES[self.mode],
@@ -250,7 +285,9 @@ class Dora:
             info["gpu_cores"] = int(gpu[1])
         if drafter := re.search(r"(DFlash\d*) drafter .*?: (\d+) layers.*?([\d.]+ GB)", log):
             info["drafter"] = f"{drafter[1]}, {drafter[2]} layers, {drafter[3]}"
-        if loaded := re.search(r"loaded (/.+?): \d+ layers, .*?([\d.]+ GB) mapped", log):
+        if loaded := re.search(
+            r"loaded (/.+?): (?:[^,\n]+, )?\d+ layers.*?([\d.]+ GB) (?:of weights|mapped)", log
+        ):
             info["weights"] = loaded[2]
             try:
                 info["architecture"] = describe_model(loaded[1])
@@ -1029,11 +1066,13 @@ async function showInfo() {
       ["Full attention", full && `${full} layers`, "--full"],
       ["Parameters", a.parameters && `${(a.parameters / 1e9).toFixed(2)} billion`],
       ["Hidden size", num(a.hidden)],
-      ["Feed-forward size", num(a.ffn)],
+      ["Feed-forward size", a.ffn && num(a.ffn)],
+      ["Experts", a.experts && `${a.experts}, ${a.active_experts} active`],
       ["Attention heads", `${a.heads}` + (a.kv_heads ? ` (${a.kv_heads} key/value)` : "")],
       ["Vocabulary", num(a.vocab)],
       ["Longest context", a.max_context && `${num(a.max_context)} tokens`],
-      ["Weights", a.bits ? `${a.bits}-bit, groups of ${a.group}` : info.quant],
+      ["Weights", a.expert_bits && a.expert_bits !== a.bits
+        ? `${a.expert_bits}-bit experts, ${a.bits}-bit rest` : a.bits ? `${a.bits}-bit, groups of ${a.group}` : info.quant],
       ["Vision encoder", a.vision ? "Included" : null],
     ]);
   }
@@ -1318,15 +1357,29 @@ showInfo().then(showMemory);
 
 def main():
     parser = argparse.ArgumentParser(description="Chat with a model running on Dora")
-    parser.add_argument("--model", default="qwen3.5-4b", help="a model Dora can run")
-    parser.add_argument("--mode", choices=MODES, default="draft")
+    parser.add_argument(
+        "--model",
+        default="qwen3.5-4b",
+        help="qwen4 for Qwen4-35B-A3B, or any model Dora can run",
+    )
+    parser.add_argument("--mode", choices=MODES, help="default: draft, or mtp for qwen4")
     parser.add_argument("--context", type=int, default=16384)
-    parser.add_argument("--no-memory", action="store_true", help="run without Hindsight")
+    parser.add_argument(
+        "--memory",
+        action=argparse.BooleanOptionalAction,
+        help="long-term memory with Hindsight (default: on, but off for qwen4)",
+    )
     parser.add_argument("--max-tokens", type=int, default=2048, help="per reply")
     parser.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
+    qwen4 = args.model.lower() == "qwen4"
+    if qwen4 and args.mode == "draft":
+        parser.error("qwen4 has no draft model: use --mode mtp or plain")
+    args.mode = args.mode or ("mtp" if qwen4 else "draft")
     if not os.path.exists(DORA):
         sys.exit(f"{DORA} not found. Build Dora, or set DORA_BIN to its path.")
+
+    model, title = (find_qwen4(), QWEN4["name"]) if qwen4 else (args.model, None)
 
     # Bind first, so a busy port fails before the model is loaded
     try:
@@ -1339,14 +1392,18 @@ def main():
     for name in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(name, lambda *_: sys.exit())
 
-    use_memory = not args.no_memory and os.path.exists(MEMORY_PYTHON)
-    if not use_memory and not args.no_memory:
+    # Qwen4 leaves little of a 32 GB Mac's RAM for Hindsight, so there it has to be asked for
+    want_memory = not qwen4 if args.memory is None else args.memory
+    use_memory = want_memory and os.path.exists(MEMORY_PYTHON)
+    if qwen4 and args.memory is None:
+        print("Long-term memory is off to save RAM. Turn it on with --memory.")
+    elif want_memory and not use_memory:
         print("Long-term memory is off: Hindsight is not installed in ~/dora-memory.")
 
     print(f"Loading {args.model} ({args.mode}) ...", flush=True)
     # One slot each for the chat, the choice of facts and Hindsight's requests. With
     # their prompt_cache_key none pushes another out of Dora's cache
-    dora = Dora(args.model, args.mode, args.context, slots=3 if use_memory else 1)
+    dora = Dora(model, args.mode, args.context, slots=3 if use_memory else 1, name=title)
     memory = None
     try:
         dora.wait_until_ready()

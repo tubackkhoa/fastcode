@@ -12,6 +12,7 @@ Build: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build
 
 `python3 tools/dora_chat.py` opens a chat page that shows decode speed, memory use and the model's architecture. With
 [Hindsight](https://github.com/hindsightai/hindsight) installed as its header describes, it also remembers what you tell it.
+`--model qwen4` runs Qwen4-35B-A3B instead of the 4B, once downloaded (35 GB; it needs a 32 GB Mac with other apps closed).
 
 Speed work: [the plan for 150 tok/s](docs/dora-150.md), measured with `tools/dora_ab.py`.
 
