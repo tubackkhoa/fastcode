@@ -102,7 +102,7 @@ int main() {
   CHECK(ni::default_matches(*wave, faked));
   CHECK(ni::default_matches(*hist, faked));
 
-  CHECK(ni::default_count() == 23);
+  CHECK(ni::default_count() == 24);
   const ni::DefaultRow* i2q8 = row("ink2_q8_fast");
   CHECK(i2q8 && i2q8->scope == ni::DefaultScope::kAll && i2q8->live && !i2q8->exclusive && i2q8->win_pct == 20 &&
         i2q8->win_pct_hi == 29);

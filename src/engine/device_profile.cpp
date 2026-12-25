@@ -109,6 +109,12 @@ const DefaultRow kDefaults[] = {
     // NI_MOE4_DX. Flash-Next, wide class. M5 Max, decode 108.2 -> 109.3 tok/s (+1.0%). Under 10%, so not a name gate.
     {"moe4_dx", Knob::kMoe4Dx, ModelClass::kOther, DefaultScope::kWide, nullptr, "on", 1, 0, false,
      "M5 Max; widened by judgment, sweep 1", true},
+    // NI_ROWS8. Qwen 4's verify (Qwen4Exp) of 2+ rows on the 8-row MMA GEMMs, the gated residual included. On the M1 the
+    // row GEMVs are ALU-bound: every row costs a full pass (dense 8-bit layers 7.5 ms a row; qmvp_multi, the M5 Max's
+    // 4-row kernel, 37 ms), where one GEMM does 8 rows in 19 ms (NI_PROFILE). Qwen4-35B-A3B 4-bit, M1 Pro, ni_run
+    // --spec 3: 89.0 -> 50.7 ms of GPU a cycle, 29.3 -> 51.2 tok/s. Newer chips were not measured.
+    {"qwen4_rows8", Knob::kQwen4Rows8, ModelClass::kOther, DefaultScope::kLegacy, nullptr, "on", 74, 0, false,
+     "M1 Pro", true},
     // NI_V8_TREE_G6. Qwen3.8 27B, wide class. M5 Max, ni_run, decode 48.6 -> 62.2 tok/s (27, the integer part).
     // The wide class today is that Mac.
     {"tree_g6", Knob::kTreeG6, ModelClass::kOther, DefaultScope::kWide, nullptr, "on", 27, 0, false, "M5 Max", true},

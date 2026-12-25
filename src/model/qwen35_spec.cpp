@@ -623,6 +623,7 @@ int Qwen35::v8_rows_min(bool mtp) const {
   static const int v8_env = getenv("NI_V8") && *getenv("NI_V8") ? atoi(getenv("NI_V8")) : -1;
   static const bool mtp_v8 = env_int("NI_MTP_V8", 1) != 0;
   if (mtp && !mtp_v8) return 5;
+  if (v8_env < 0 && v8_rows_def_ > 0) return v8_rows_def_;
   return v8_env == 1 ? 2 : v8_env == 0 || cfg_.moe ? 5 : 3;
 }
 

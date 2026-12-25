@@ -373,7 +373,7 @@ void Qwen35::v8_alloc() {
   if (v8_ready_) return;
   Gpu& g = Gpu::get();
   const int D = cfg_.hidden, VD = cfg_.lin_hv * cfg_.lin_dv;
-  const int W = std::max({D, VD, cfg_.hq * cfg_.head_dim, cfg_.dense_I, cfg_.moe_I, cfg_.shared_I, 64});
+  const int W = std::max({D, VD, cfg_.hq * cfg_.head_dim, cfg_.dense_I, cfg_.moe_I, cfg_.shared_I, v8_width_, 64});
   if (W % 64) fatal("8-row verify: widths must be multiples of 64");
   // row tiles: a wide tree verify's tables follow each other (set_tree_rows; MoE targets stay at one tile)
   const size_t rt = cfg_.moe ? 1 : size_t(std::max(1, verify_rows_max() / 8));

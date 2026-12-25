@@ -331,6 +331,8 @@ class Qwen35 : public Model {
   // 149.0 / 142.1, 3 153.7 / 147.8, 4 157.6 / 147.5, 5 155.6 / 142.4 tok/s (512 tokens); 4B bf16 depth 1 45.8 / 43.0, 2
   // 60.7 / 53.7, 3 65.9 / 56.2, 4 69.4 / 58.1, 5 69.7 / 57.6, 6 70.0 / 57.2 (256); 27B 4-bit depth 2 32.7 / 31.0, 4
   // 39.3 / 34.9, 6 40.0 / 35.1 (128 tokens; depth 2 on the small-batch kernels: 29.1).
+  // drafts a cycle may copy from earlier in the conversation (model/copy_lane.h); 0: this model's rows cost too much
+  virtual int copy_draft_rows() const { return 0; }
   virtual int default_spec_depth() const { return cfg_.moe ? 1 : 4; }
   // Rows per verify (pending token + up to 7 drafts). R <= 2 (and R <= 4 on MoE models) runs the small-batch
   // kernels; more rows (NI_V8=1: from 2; NI_V8=0: from 5) the 8-row MMA path (qwen35_v8.cpp).
@@ -750,6 +752,8 @@ class Qwen35 : public Model {
   static int lr_head_request(const Qwen35Config& c);
   bool enc_lr_head(Encoder& e, int R, uint32_t K, const Buffer* tree, uint32_t* n_cand);
   void v8_alloc();
+  int v8_width_ = 0;     // the widest input the 8-row GEMMs read beyond this class's own (Qwen4Exp's 4-stream residual)
+  int v8_rows_def_ = 0;  // a subclass's default for v8_rows_min() (0: the rule there)
   void encode_verify8(Encoder& e, Seq& s, int pos, int R, const SamplingParams& sp, uint32_t step);
   // x rows (fp32, x_ld floats apart) -> X8 table (+ group sums), optional RMSNorm, optional lo table.
   // tw: also the T table v8tt_ of qmm8t when that path is on (v8_tw()); returns whether it was written.

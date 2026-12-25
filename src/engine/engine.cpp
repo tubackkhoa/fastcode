@@ -8,6 +8,7 @@
 #include "engine/reasoning_memory.h"
 #include "engine/think_control.h"
 #include "engine/tool_args.h"
+#include "model/copy_lane.h"
 #include "model/flint_kv.h"
 #include "model/hy4_flash.h"
 #include "model/inkling2.h"
@@ -4962,6 +4963,14 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
     const bool tc_inline = tc_rows > 0 && !gm && tc_inline_on;
     if (tc_inline) tc_rows = 0;
     constexpr int kForcedRows = 4;  // the most rows of a forced cycle (the small-batch verify of an MoE model)
+    // KFlash's copy lane (NI_KFLASH_COPY=0: off): a run the conversation repeats is drafted from its earlier copy
+    static const bool copy_on = [] {
+      const char* v = kenv("COPY");
+      return !(v && *v && atoi(v) == 0);
+    }();
+    const int copy_max = copy_on && !gm ? std::min(q35_->copy_draft_rows(), Qwen35::kMaxVerify - 1) : 0;
+    CopyLane lane;
+    long copy_cycles = 0, copy_taken = 0;
     bool go = handle(s.tokens()[n]);
     while (go) {
       const int fr = tc_inline ? tc.free_rows() : 0x7fffffff;  // unmasked samples this cycle may keep
@@ -4975,7 +4984,11 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
         break;
       }
       const int R = std::min({nf + 1, kForcedRows, fit + 1});  // its rows: tokens[P] and R - 1 forced tokens
-      const int d = std::min(depth, fit);                       // a drafting cycle's drafts
+      // a drafting cycle's drafts: copied from earlier in the conversation, else the MTP head's
+      int copied = copy_max > 0 && nf == 0 && fr > copy_max
+                       ? lane.propose(s.tokens(), P, std::min({copy_max, fit, s.cap - P - 3})) : 0;
+      if (copied <= depth) copied = 0;  // no longer than the MTP head's own drafts (which overwrite them)
+      const int d = copied > 0 ? copied : std::min(depth, fit);
       const int rows = nf > 0 ? R - 1 : d;                      // the cycle's rows after tokens[P]
       if (P + rows + 2 >= s.cap) {
         // the KV cache grows between cycles; only the prompt's deferred MTP history can still be in flight
@@ -5019,8 +5032,8 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
         continue;
       }
       auto e2 = g.begin();
-      q35_->encode_mtp(*e2, s, P - c, c, P - c + 1, hsrc, h_row0, d > 0 ? P + 1 : -1);
-      for (int k = 2; k <= d; ++k)
+      q35_->encode_mtp(*e2, s, P - c, c, P - c + 1, hsrc, h_row0, d > 0 && !copied ? P + 1 : -1);
+      for (int k = 2; k <= d && !copied; ++k)
         q35_->encode_mtp(*e2, s, P + k - 2, 1, P + k - 1, q35_->mtp_post(), k == 2 ? c - 1 : 0, P + k, false);
       q35_->encode_verify(*e2, s, P, d + 1, sp, uint32_t(P));
       e2->commit_and_wait();
@@ -5028,6 +5041,11 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
       int* tk = s.tokens();
       int a = 0;
       while (a < d && tk[P + 1 + a] == y[a]) ++a;
+      if (copied) {
+        lane.result(copied, a);
+        ++copy_cycles;
+        copy_taken += a;
+      }
       if (fr > 0 && a + 1 > fr) a = fr - 1;  // (NI_TC_INLINE: the samples from the first forced position on are not taken)
       tk[P + a + 1] = y[a];
       // emit up to a+1 tokens; m = how many were consumed before stopping
@@ -5052,6 +5070,7 @@ ChatResult Engine::chat(const ChatRequest& r_in, const std::function<bool(const 
         yield_turn(res);
       }
     }
+    if (copy_cycles) logi("KFlash: copy lane: %ld cycles, %.1f tokens copied a cycle", copy_cycles, double(copy_taken) / double(copy_cycles));
     // finish: history rows for the last committed rows, then fold the tape into the state
     auto e3 = g.begin();
     if (c > 0 && P - c >= 0) q35_->encode_mtp(*e3, s, P - c, c, P - c + 1, hsrc, h_row0, -1);

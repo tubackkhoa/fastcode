@@ -45,9 +45,35 @@ struct HcParams {
 
 }  // namespace
 
+// R rows through the 8-row MMA GEMMs (verify8.metal's qmm8): the rows share one pass over the weights, eight at a time
+void Qwen4Exp::enc_rows8(Encoder& e, const std::vector<RowSeg>& segs, const Buffer& x, int R, uint32_t x_ld) {
+  const uint32_t K = segs[0].L->K;
+  const size_t xl = x_ld ? x_ld : K;
+  if (int(K) > std::max(v8_width_, cfg_.hidden)) fatal("rows8: %u inputs, the table holds %d", K, v8_width_);
+  v8_alloc();
+  for (int r0 = 0; r0 < R; r0 += kMaxVerify) {
+    const int n = std::min(kMaxVerify, R - r0);
+    enc_x8(e, x.view(size_t(r0) * xl * 4, size_t(n) * xl * 4), n, int(K), nullptr, rows8_x2_, int(xl));
+    for (size_t i = 0; i < segs.size(); i += 4) {
+      std::vector<Seg8> s8;
+      for (size_t j = i; j < std::min(segs.size(), i + 4); ++j) {
+        const RowSeg& sg = segs[j];
+        if (sg.L->K != K) fatal("rows8: segments must share K");
+        const size_t yl = sg.y_ld ? sg.y_ld : sg.L->N;
+        s8.push_back({sg.L, sg.y.view(size_t(r0) * yl * 4, size_t(n) * yl * 4), uint32_t(yl), sg.add});
+      }
+      enc_qmm8(e, s8, n, v8t_, v8s_, rows8_x2_);
+    }
+  }
+}
+
 void Qwen4Exp::enc_rows(Encoder& e, const std::vector<RowSeg>& segs, const Buffer& x, int R, uint32_t x_ld, bool pair8) {
   if (segs.empty()) return;
   const uint32_t K = segs[0].L->K;
+  if (rows8_ > 0 && R >= rows8_ && K % 64 == 0) {
+    enc_rows8(e, segs, x, R, x_ld);
+    return;
+  }
   // NI_ROWS_OLD=1: Qwen35's verify GEMVs (qmvrc1 / qmvr2 / qmvr4 / the 8-row MMA GEMM)
   static const bool old = env_on("NI_ROWS_OLD");
   auto fallback = [&](const RowSeg& sg) {

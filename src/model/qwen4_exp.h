@@ -156,7 +156,9 @@ class Qwen4Exp : public Qwen35 {
   }
   void encode_logits_rows(Encoder& e, int T, const Buffer& out) override;
   // speculative decoding (qwen4_exp_spec.cpp)
-  int default_spec_depth() const override { return 2; }
+  // 3 where a verify's rows share the 8-row GEMMs (rows8_) and the experts are Qwen4-35B-A3B's 256
+  int default_spec_depth() const override { return rows8_ > 0 && cfg_.experts == 256 ? 3 : 2; }
+  int copy_draft_rows() const override { return rows8_ > 0 ? kMaxVerify - 1 : 0; }
   size_t hidden_row_bytes() const override { return size_t(c4_.hc) * size_t(cfg_.hidden) * 4; }
   void encode_mtp(Encoder& e, Seq& s, int mpos0, int R, int tok0, const Buffer& h, int h_row0, int draft_out,
                   bool h_trunk = true) override;
@@ -212,6 +214,9 @@ class Qwen4Exp : public Qwen35 {
     bool add = false;
     uint32_t y_ld = 0;
   };
+  void enc_rows8(Encoder& e, const std::vector<RowSeg>& segs, const Buffer& x, int R, uint32_t x_ld);
+  int rows8_ = 0;  // NI_ROWS8: rows from which the dense layers and the gated residual take the 8-row GEMMs (0: never)
+  bool rows8_x2_ = false;  // their inputs as hi + lo halves (fp32's precision) instead of one half
   void enc_rows(Encoder& e, const std::vector<RowSeg>& segs, const Buffer& x, int R, uint32_t x_ld = 0,
                 bool pair8 = false);
   // the MoE of R rows of xrn_ into yb_ (router on the row kernels, the 512-expert top-k per row, the experts)

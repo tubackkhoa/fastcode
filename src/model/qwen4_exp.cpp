@@ -603,6 +603,12 @@ void Qwen4Exp::alloc4() {
   Gpu& g = Gpu::get();
   const size_t D = size_t(cfg_.hidden), SD = size_t(c4_.hc) * D, T = size_t(tmax_), V = size_t(kMaxVerify);
   const size_t R = size_t(c4_.hc_rank), IQ = size_t(c4_.ix_heads + 1) * c4_.ix_dim;
+  v8_width_ = int(SD);
+  auto env_min = [](const char* name) { const char* v = getenv(name); return v && *v ? atoi(v) : 0; };
+  const char* r8 = getenv("NI_ROWS8");
+  rows8_ = r8 && *r8 ? atoi(r8) : default_on(Knob::kQwen4Rows8, ModelFacts{}) ? 2 : 0;
+  rows8_x2_ = env_min("NI_ROWS8_X2") != 0;
+  v8_rows_def_ = rows8_;
   g.release(x_);
   x_ = g.alloc(T * SD * 4, "x4");
   yb_ = g.alloc(T * D * 4, "block_out");
@@ -1204,7 +1210,8 @@ void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X
   // real pack, M5 Max, p700 decode, 3 interleaved rounds: 74.0 vs 71.2 tok/s, same greedy ids)
   static const bool fold = !(getenv("NI_HC_FOLD") && !strcmp(getenv("NI_HC_FOLD"), "0"));
   const bool sk_fmt = g.down.gs == 64 && (g.down.bits == 4 || g.down.bits == 6 || g.down.bits == 8);
-  if (fold && g.down.same_format(g.up) && sk_fmt && SD % 1024 == 0 && rank % 64 == 0 && D % 32 == 0 && S == 4) {
+  const bool gr8 = rows8_ > 0 && R >= rows8_ && SD % 64 == 0 && rank % 64 == 0;  // hc_pre, then the 8-row GEMMs
+  if (!gr8 && fold && g.down.same_format(g.up) && sk_fmt && SD % 1024 == 0 && rank % 64 == 0 && D % 32 == 0 && S == 4) {
     const struct {
       uint32_t R, D, S, rank, kc, u_ld, has_y, has_inj;
       float eps;
@@ -1270,7 +1277,7 @@ void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X
   // the low-rank mix on two parallel GEMVs (hc_down_sk: split over the inputs; hc_up_mix: up projection, sigmoid and
   // the streams' mean per channel); NI_HC_SK=0: the qmv GEMVs below and hc_mix
   static const bool sk = !(getenv("NI_HC_SK") && !strcmp(getenv("NI_HC_SK"), "0"));
-  if (sk && g.down.same_format(g.up) && sk_fmt && SD % 1024 == 0 && rank % 64 == 0 && D % 16 == 0) {
+  if (!gr8 && sk && g.down.same_format(g.up) && sk_fmt && SD % 1024 == 0 && rank % 64 == 0 && D % 16 == 0) {
     const struct {
       uint32_t R, D, S, rank, kc, u_ld;
     } mp{uint32_t(R), D, S, rank, SD / 1024, u_ld};
@@ -1286,6 +1293,7 @@ void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X
     return;
   }
   if (R == 1) enc_qmv(e, g.down, xn4_, hch_, nullptr, nullptr);
+  else if (gr8) enc_rows8(e, {{&g.down, hch_}}, xn4_, R, 0);
   else enc_qmvr(e, g.down, xn4_, hch_, R, false);
   const uint32_t n = uint32_t(R) * uint32_t(c4_.hc_rank);
   const float inv_s = 1.0f / float(S);
@@ -1293,6 +1301,7 @@ void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X
   e.buf(0, hch_); e.val(1, n); e.val(2, inv_s);
   e.dispatch((n + 255) / 256, 1, 1, 256);
   if (R == 1) enc_qmv(e, g.up, hch_, hcm_, nullptr, nullptr);
+  else if (gr8) enc_rows8(e, {{&g.up, hcm_}}, hch_, R, 0);
   else enc_qmvr(e, g.up, hch_, hcm_, R, false);
   e.use(pipe("hc_mix"));
   e.buf(0, hcm_); e.buf(1, xn4_); e.buf(2, u);
