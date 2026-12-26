@@ -32,6 +32,7 @@ PAGES = [
     "docs/kflash-map.md",
     "docs/kflash.md",
     "docs/numerical-history.md",
+    "docs/qwen4-low-memory.md",
     "docs/systemone.md",
     "docs/usage.md",
 ]
