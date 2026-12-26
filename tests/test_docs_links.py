@@ -33,6 +33,7 @@ PAGES = [
     "docs/kflash.md",
     "docs/numerical-history.md",
     "docs/qwen4-low-memory.md",
+    "docs/research/qwen4-low-memory-survey.md",
     "docs/systemone.md",
     "docs/usage.md",
 ]

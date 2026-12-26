@@ -105,3 +105,6 @@ benchmark ([llama.cpp #21385](https://github.com/ggml-org/llama.cpp/issues/21385
 - **Preferring experts already in memory** when the router is nearly undecided cuts reads a lot on a sibling model
   ([arXiv 2610.34721](https://arxiv.org/abs/2610.34721)), but it changes the outputs.
 - Long prompts through the server and several slots at once have not been measured with the store.
+
+The wider list of options, with sources and a design for a store that follows free memory, is in the
+[survey](research/qwen4-low-memory-survey.md).
