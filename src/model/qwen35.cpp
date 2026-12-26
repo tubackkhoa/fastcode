@@ -3143,6 +3143,7 @@ bool Qwen35::enc_moe_prefill_small(Encoder& e, const Layer& L, int T, const Buff
   enc_proj(e, {{&L.router, rlog_, false}, {&L.shared_gate, slog_, false}}, xh_, T);
   kp::Topk tp{uint32_t(E), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   enc_topk_rows(e, tp.E, tp.k, tp.norm != 0, T);
+  a4_prefill_fetch(e, L, uint32_t(T * cfg_.top_k), T);
   kp::Bucket2 bp{uint32_t(P), uint32_t(k), uint32_t(E), uint32_t(bm), uint32_t(S)};
   e.use(pipe(moe_bucket_name()));
   e.buf(0, ridx_); e.buf(1, spair_); e.buf(2, stok_); e.buf(3, tiles_); e.buf(4, ntiles_);
@@ -3444,6 +3445,7 @@ void Qwen35::enc_moe_prefill(Encoder& e, const Layer& L, int T, const Buffer& xb
   enc_proj(e, {{&L.router, rlog_, false}, {&L.shared_gate, slog_, false}}, xh_, T);
   kp::Topk tp{uint32_t(cfg_.experts), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   enc_topk_rows(e, tp.E, tp.k, tp.norm != 0, T);
+  a4_prefill_fetch(e, L, uint32_t(T * cfg_.top_k), T);
   route_note(e, L, T);
   const int per_expert = P / cfg_.experts;
   // 16-row tiles measured fastest for expert GEMMs at every chunk size (32-row tiles hit a
@@ -3544,6 +3546,7 @@ bool Qwen35::enc_moe_prefill_fused(Encoder& e, const Layer& L, int T, const Buff
   enc_proj(e, {{&L.router, rlog_, false}, {&L.shared_gate, slog_, false}}, xh_, T);
   kp::Topk tp{uint32_t(E), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   enc_topk_rows(e, tp.E, tp.k, tp.norm != 0, T);
+  a4_prefill_fetch(e, L, uint32_t(T * cfg_.top_k), T);
   kp::Bucket2 bp{uint32_t(P), uint32_t(k), uint32_t(E), uint32_t(bm), uint32_t(S)};
   e.use(pipe(moe_bucket_name()));
   e.buf(0, ridx_); e.buf(1, spair_); e.buf(2, stok_); e.buf(3, tiles_); e.buf(4, ntiles_);

@@ -227,7 +227,11 @@ class Qwen4Exp : public Qwen35 {
   // streamed Q2_0 experts (src/model/expert_store.h)
   q20::Experts q20_fetch(Encoder& e, const Layer& L, const Buffer& ids, uint32_t n, int T,
                          const std::function<void()>& between) override;
-  bool q20_arena() const override { return store_ != nullptr; }
+  bool q20_arena() const override { return store_ != nullptr && !a4_stream_; }
+  const ArenaExperts* a4_rows_fetch(Encoder& e, const Layer& L, int R) override;
+  void a4_prefill_fetch(Encoder& e, const Layer& L, uint32_t n, int T) override;
+  void a4_pred_seg(const Layer& L, std::vector<Seg>& segs) override;
+  bool a4_pred(const Layer& L) const;  // whether this row pass predicts the next layer's routing
   int layer_index(const Layer& L) const;  // its index in layers_, -1 for the MTP head's
   // the Q2_0 experts of decode / verify rows (routing in idx: R * k ids), through the store when there is one; with a
   // next layer to predict, its router ran on the same rows into pidx_
@@ -352,6 +356,13 @@ class Qwen4Exp : public Qwen35 {
   // streamed experts: the store, and the next layer's predicted routing (router logits, top-k ids and weights of up
   // to kMaxVerify rows)
   bool q20_pack_ = false, stream_ = false;
+  // MLX affine 4-bit experts through the same store (NI_EXPERT_STORE=<GB> on a pack whose experts are not Q2_0):
+  // decode and verify read the arena's slots (a4x_), a prefill chunk copies its routed experts into the stacked
+  // planes every trunk layer's expert QLinears share (a4_stage_, one layer's worth; a4_mask_: the routed experts)
+  bool a4_stream_ = false;
+  ArenaExperts a4x_;
+  Buffer a4_mask_;
+  const Tensor* a4_stage_[9] = {};
   // added to the zero-centred RMSNorm weights at load: 1 (Qwen's release, Nace AI's packs), 0 where a converter added
   // it already (the EXL3 packs)
   float norm1_ = 1.0f;

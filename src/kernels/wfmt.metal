@@ -470,12 +470,16 @@ NI_INLINE void wf4g64_rows_acc(const device uint32_t* w, const device bfloat* sc
 
 // down grid: (row tiles over D, R): x[r, row] += sum_slot wts[r, slot] * (down_slot[row] . h[r, slot]).
 // ROWS: weight rows per simdgroup (moe_down_rows_per_sg in qwen35.cpp).
-template <int FE, int GE, int FD, int GD, int ROWS = 2>
+// SLOT: the routed experts' down planes come from slots of the streamed store's arena (a0 / a1 its chunks, slots the
+// layer's slot table, so the planes' offsets; verify.metal's A4Slot); the arithmetic is the stacked form's.
+template <int FE, int GE, int FD, int GD, int ROWS = 2, bool SLOT = false>
 NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloat* dsc, const device bfloat* dbi,
                                    const device uint32_t* sdw, const device bfloat* sds, const device bfloat* sdb,
                                    const device float* h, const device uint* idx, const device float* wts,
                                    device float* x, constant MoeRowsDownParams& p, uint2 tgp, uint tid, uint ntg,
-                                   uint sg, uint nsg, uint lane, threadgroup float* hs) {
+                                   uint sg, uint nsg, uint lane, threadgroup float* hs,
+                                   const device uchar* a0, const device uchar* a1, const device uint* slots,
+                                   A4Slot so) {
   const uint r = tgp.y;
   const uint Imax = max(p.I, p.SI);
   for (uint i = tid; i < (p.k + 1) * Imax / 4; i += ntg)
@@ -492,11 +496,17 @@ NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloa
       wf_rows_acc<FD, GD, ROWS>(sdw, sds, sdb, hs + slot * Imax, p.SI, 0, p.SI, rows, lane, a);
     } else {
       const uint e = idx[r * p.k + slot];
-      const uint wo = e * p.D * wf_wpr(FE, p.I), so = FE == 16 ? 0u : e * p.D * (p.I / uint(GE));
+      const uint wo = e * p.D * wf_wpr(FE, p.I), go = FE == 16 ? 0u : e * p.D * (p.I / uint(GE));
+      const device uint32_t* ew = dw + wo;
+      const device bfloat *es = dsc + go, *eb = dbi + go;
+      if (SLOT) {
+        const device uchar* b = a4_slot(a0, a1, slots, e);
+        ew = (const device uint32_t*)(b + so.dw); es = (const device bfloat*)(b + so.ds); eb = (const device bfloat*)(b + so.db);
+      }
       if (FE == 4 && GE == 64 && ROWS == 4)
-        wf4g64_rows_acc<ROWS>(dw + wo, dsc + so, dbi + so, hs + slot * Imax, p.I, rows, lane, a);
+        wf4g64_rows_acc<ROWS>(ew, es, eb, hs + slot * Imax, p.I, rows, lane, a);
       else
-        wf_rows_acc<FE, GE, ROWS>(dw + wo, dsc + so, dbi + so, hs + slot * Imax, p.I, 0, p.I, rows, lane, a);
+        wf_rows_acc<FE, GE, ROWS>(ew, es, eb, hs + slot * Imax, p.I, 0, p.I, rows, lane, a);
     }
     const float ws = wts[r * (p.k + 1) + slot];
     for (int q = 0; q < ROWS; ++q) tot[q] += ws * a[q];
@@ -519,7 +529,25 @@ NI_INLINE void moeg_down_rows_impl(const device uint32_t* dw, const device bfloa
                        uint lane [[thread_index_in_simdgroup]]) {                                             \
     threadgroup float hs[HS];                                                                                \
     moeg_down_rows_impl<FE, GE, FD, GD, ##__VA_ARGS__>(dw, dsc, dbi, sdw, sds, sdb, h, idx, wts, x, p, tgp, tid, ntg2.x, sg, nsg, \
-                                        lane, hs);                                                           \
+                                        lane, hs, (const device uchar*)dw, (const device uchar*)dw, idx, A4Slot{}); \
+  }
+
+// The same kernel with the routed experts' down planes read from the streamed store's arena: buffers 0 / 1 the arena's
+// chunks, 2 the layer's slot table, 11 the planes' offsets in a slot.
+#define NI_MOEG_DOWN_ROWS_SLOT(NAME, FE, GE, FD, GD, HS, ROWS)                                                       \
+  [[kernel]] void NAME(const device uchar* a0 [[buffer(0)]], const device uchar* a1 [[buffer(1)]],            \
+                       const device uint* slots [[buffer(2)]], const device uint32_t* sdw [[buffer(3)]],      \
+                       const device bfloat* sds [[buffer(4)]], const device bfloat* sdb [[buffer(5)]],        \
+                       const device float* h [[buffer(6)]], const device uint* idx [[buffer(7)]],             \
+                       const device float* wts [[buffer(8)]], device float* x [[buffer(9)]],                  \
+                       constant MoeRowsDownParams& p [[buffer(10)]], constant A4Slot& so [[buffer(11)]],      \
+                       uint2 tgp [[threadgroup_position_in_grid]],                                            \
+                       uint tid [[thread_index_in_threadgroup]], uint2 ntg2 [[threads_per_threadgroup]],      \
+                       uint sg [[simdgroup_index_in_threadgroup]], uint nsg [[simdgroups_per_threadgroup]],   \
+                       uint lane [[thread_index_in_simdgroup]]) {                                             \
+    threadgroup float hs[HS];                                                                                \
+    moeg_down_rows_impl<FE, GE, FD, GD, ROWS, true>(sdw, sds, sdb, sdw, sds, sdb, h, idx, wts, x, p, tgp, tid, ntg2.x, sg, \
+                                        nsg, lane, hs, a0, a1, slots, so);                                   \
   }
 
 // ---- 8-row verify GEMM (verify8.metal's qmm8 layout: X8 tables, Qmm8Params, buffers 0-20) for any format ----
@@ -1578,6 +1606,48 @@ NI_MOEG_GU_ROWS(moeg_gu_rows_f4g64_f8g64, 4, 64, 8, 64)
 NI_MOEG_DOWN_ROWS(moeg_down_rows_f4g64_f8g64, 4, 64, 8, 64, 9 * 512)
 // the same outputs bit for bit, 4 weight rows per simdgroup (M1 Pro, 40 layers of 4 rows: 7.5 -> 5.3 ms)
 NI_MOEG_DOWN_ROWS(moeg_down_rows4_f4g64_f8g64, 4, 64, 8, 64, 9 * 512, 4)
+NI_MOEG_DOWN_ROWS_SLOT(moeg_down_rows4_f4g64_f8g64_slot, 4, 64, 8, 64, 9 * 512, 4)
+
+// ---- a prefill chunk's routed experts, from the streamed store's arena into the stacked planes its GEMMs read ----
+// a4_mark: mask[e] = 1 for the n routed ids (clear: mask[i] = 0, i < n). a4_gather: each marked expert's nine planes
+// from its slot to row e of the stacked planes; grid (64-byte pieces of a slot, expert).
+[[kernel]] void a4_mark(const device uint* ids [[buffer(0)]], device uint* mask [[buffer(1)]],
+                        constant uint2& n_clear [[buffer(2)]], uint gid [[thread_position_in_grid]]) {
+  if (gid >= n_clear.x) return;
+  if (n_clear.y != 0u) mask[gid] = 0u;
+  else mask[ids[gid]] = 1u;
+}
+struct A4GatherParams {
+  uint E, cu, su, pad;  // experts; 64-byte pieces of a code plane, of a scale / bias plane
+  A4Slot so;
+};
+[[kernel]] void a4_gather(const device uchar* a0 [[buffer(0)]], const device uchar* a1 [[buffer(1)]],
+                          const device uint* slots [[buffer(2)]], const device uint* mask [[buffer(3)]],
+                          device uint4* gw [[buffer(4)]], device uint4* gs [[buffer(5)]], device uint4* gb [[buffer(6)]],
+                          device uint4* uw [[buffer(7)]], device uint4* us [[buffer(8)]], device uint4* ub [[buffer(9)]],
+                          device uint4* dw [[buffer(10)]], device uint4* ds [[buffer(11)]],
+                          device uint4* db [[buffer(12)]], constant A4GatherParams& p [[buffer(13)]],
+                          uint2 gid [[thread_position_in_grid]]) {
+  const uint e = gid.y;
+  if (e >= p.E || gid.x >= 3u * p.cu + 6u * p.su || mask[e] == 0u) return;
+  const device uchar* b = a4_slot(a0, a1, slots, e);
+  device uint4* d;
+  uint off, i, per;
+  if (gid.x < 3u * p.cu) {
+    const uint m = gid.x / p.cu;
+    i = gid.x % p.cu; per = p.cu;
+    d = m == 0u ? gw : m == 1u ? uw : dw;
+    off = m == 0u ? p.so.gw : m == 1u ? p.so.uw : p.so.dw;
+  } else {
+    const uint j = (gid.x - 3u * p.cu) / p.su;
+    i = (gid.x - 3u * p.cu) % p.su; per = p.su;
+    d = j == 0u ? gs : j == 1u ? gb : j == 2u ? us : j == 3u ? ub : j == 4u ? ds : db;
+    off = j == 0u ? p.so.gs : j == 1u ? p.so.gb : j == 2u ? p.so.us : j == 3u ? p.so.ub : j == 4u ? p.so.ds : p.so.db;
+  }
+  const device uint4* s = (const device uint4*)(b + off) + i * 4u;
+  d += (ulong(e) * per + i) * 4ul;
+  for (int q = 0; q < 4; ++q) d[q] = s[q];
+}
 NI_MOEG_GU_ROWS(moeg_gu_rows_f6g64_f6g64, 6, 64, 6, 64)
 NI_MOEG_DOWN_ROWS(moeg_down_rows_f6g64_f6g64, 6, 64, 6, 64, 9 * 512)
 NI_MOEG_GU_ROWS(moeg_gu_rows_f6g64_f8g64, 6, 64, 8, 64)

@@ -25,6 +25,10 @@ Changes from Kapitsa:
   (`src/kernels/verify.metal`, `src/kernels/wfmt.metal`).
 - Text that repeats the conversation, such as a file being rewritten, is drafted by copying it (`NI_KFLASH_COPY`,
   `src/model/copy_lane.h`). Files an agent read with line numbers are copied without them (`src/model/copy_forms.h`).
+- Qwen4-35B-A3B can keep only part of its experts in memory and read the rest from the SSD as tokens need them
+  (`NI_EXPERT_STORE=<GB>`, or `python3 tools/dora_chat.py --model qwen4 --experts 50`): the same replies in less
+  memory, slower. On the M1 Pro, new code runs at 54 tok/s in 21 GB with all experts, 38 in 18 GB at 75%, 31 in 14 GB
+  at 50% and 18 in 9.5 GB at 25% (one run each).
 - The program is called `dora`; its data is in `~/.cache/dora` (`DORA_HOME` moves it; `KAPITSA_HOME` still works).
 - Self-update and submitting benchmark results are off. Internal names, the API and the `KAPITSA_*` settings are unchanged.
 

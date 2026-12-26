@@ -942,9 +942,10 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   if (in && in->mtl != xrn_.mtl) fatal("enc_moe_rows: the input rows must be xrn_");
   // IQ experts (GGUF imports) at one row: their bf16 router and shared gate on the decode matvec with the norm folded
   // (qmvg_multi_f16, 14 us per layer on the M1 Pro) instead of a row norm and two X8 tables and 8-row GEMMs (54 us)
-  if (L.eg.iq && R == 1 && !in) enc_qmv_multi(e, {{&L.router, rlog_}, {&L.shared_gate, slog_}}, x, L.post_norm, &xrn_);
-  else
-    enc_qmvr_multi(e, {{&L.router, rlog_}, {&L.shared_gate, slog_}}, in ? *in : x, in ? nullptr : L.post_norm, R, &xrn_);
+  std::vector<Seg> rsegs = {{&L.router, rlog_}, {&L.shared_gate, slog_}};
+  if (!mtp_layer) a4_pred_seg(L, rsegs);
+  if (L.eg.iq && R == 1 && !in) enc_qmv_multi(e, rsegs, x, L.post_norm, &xrn_);
+  else enc_qmvr_multi(e, rsegs, in ? *in : x, in ? nullptr : L.post_norm, R, &xrn_);
   kp::Topk tp{uint32_t(cfg_.experts), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   // E = 256, k <= 8 (Qwen3.5/3.6): the unrolled form; any other E <= 512, k <= 16: one simdgroup per row
   e.use(pipe2(cfg_.experts == 256 && k <= 8 ? "moe_topk256_rows" : "moe_topk_rows"));
@@ -1019,9 +1020,18 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   if (gu_k.empty() || dn_k.empty())
     fatal("MoE rows: no kernels for %s experts with a %s shared expert%s", format_name(L.eg.bits, L.eg.gs).c_str(),
           format_name(L.sg.bits, L.sg.gs).c_str(), mtp_layer ? " (MTP head)" : "");
-  e.use(pipe2(gu_k));
-  e.buf(0, L.eg.w->buf); e.buf(1, L.eg.s->buf); e.buf(2, L.eg.b->buf);
-  e.buf(3, L.eu.w->buf); e.buf(4, L.eu.s->buf); e.buf(5, L.eu.b->buf);
+  // experts streamed from the SSD: the same two kernels reading the arena's slots
+  const ArenaExperts* ar = mtp_layer ? nullptr : a4_rows_fetch(e, L, R);
+  struct { uint32_t o[9]; } so{};
+  if (ar) memcpy(so.o, ar->off, sizeof so.o);
+  e.use(pipe2(ar ? gu_k + "_slot" : gu_k));
+  if (ar) {
+    e.buf(0, ar->a0); e.buf(1, ar->a1); e.buf(2, ar->slots);
+    e.val(16, so);
+  } else {
+    e.buf(0, L.eg.w->buf); e.buf(1, L.eg.s->buf); e.buf(2, L.eg.b->buf);
+    e.buf(3, L.eu.w->buf); e.buf(4, L.eu.s->buf); e.buf(5, L.eu.b->buf);
+  }
   e.buf(6, L.sg.w->buf); e.buf(7, L.sg.s->buf); e.buf(8, L.sg.b->buf);
   e.buf(9, L.su.w->buf); e.buf(10, L.su.s->buf); e.buf(11, L.su.b->buf);
   e.buf(12, xrn_); e.buf(13, eh_);
@@ -1031,8 +1041,13 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   const uint32_t I = uint32_t(std::max(cfg_.moe_I, cfg_.shared_I));
   e.dispatch((I + rows * nsg - 1) / (rows * nsg), k + 1, R, 32 * nsg);
   kp::MoeRowsDown dp{uint32_t(D), uint32_t(cfg_.moe_I), uint32_t(cfg_.shared_I), uint32_t(k), uint32_t(L.sd.bits)};
-  e.use(pipe2(dn_k));
-  e.buf(0, L.ed.w->buf); e.buf(1, L.ed.s->buf); e.buf(2, L.ed.b->buf);
+  e.use(pipe2(ar ? dn_k + "_slot" : dn_k));
+  if (ar) {
+    e.buf(0, ar->a0); e.buf(1, ar->a1); e.buf(2, ar->slots);
+    e.val(11, so);
+  } else {
+    e.buf(0, L.ed.w->buf); e.buf(1, L.ed.s->buf); e.buf(2, L.ed.b->buf);
+  }
   e.buf(3, L.sd.w->buf); e.buf(4, L.sd.s->buf); e.buf(5, L.sd.b->buf);
   e.buf(6, eh_); e.buf(7, ridx_); e.buf(8, rwts_); e.buf(9, x);
   e.val(10, dp);

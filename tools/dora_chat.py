@@ -2,6 +2,8 @@
 
     python dora_chat.py               # Qwen3.5-4B with the draft model (KFlash), fastest
     python dora_chat.py --model qwen4 # Qwen4-35B-A3B: stronger, slower, about 24 GB of RAM
+    python dora_chat.py --model qwen4 --experts 50  # half its experts in RAM, the rest read
+                                      # from the SSD as needed: about 15 GB, slower
     python dora_chat.py --mode mtp    # the model's own multi-token prediction head
     python dora_chat.py --mode plain  # one token at a time
     python dora_chat.py --no-memory   # without long-term memory
@@ -65,6 +67,10 @@ QWEN4 = {
     "folders": ["qwen4-35b-a3b-4bit-mtp1207", "nace-ai--Qwen4-35B-A3B-MLX-4bit"],
     "repo": "nace-ai/Qwen4-35B-A3B-MLX-4bit",
     "memory": int(21.5 * 2**30),  # Measured with the default context
+    # 40 layers x 256 routed experts of 1,769,472 bytes: what --experts keeps a share of
+    "experts": 40 * 256 * 1769472,
+    # With a share: one layer's experts as scratch for reading prompts, and its buffers
+    "streaming": int(0.9e9),
 }
 
 SYSTEM_PROMPT = (
@@ -232,10 +238,11 @@ def describe_model(folder):
 class Dora:
     """Runs `dora serve` as a child process on a private port."""
 
-    def __init__(self, model, mode, context, slots, name=None):
+    def __init__(self, model, mode, context, slots, name=None, experts=None, port=None):
         self.mode, self.context, self.name = mode, context, name
+        self.model, self.slots, self.experts = model, slots, experts
         self.swap = time.monotonic(), mac_memory()[1]
-        self.port = free_port()
+        self.port = port or free_port()
         env = dict(
             os.environ,
             KAPITSA_NO_AUTO_UPDATE="1",
@@ -243,6 +250,11 @@ class Dora:
             # Dora exits with this script, even if the script is killed
             KAPITSA_PARENT_PID=str(os.getpid()),
         )
+        if experts is not None:
+            # The size of the expert store in GB. The GPU is kept clocked up across the
+            # store's waits, which measured 16% faster on an M1 Pro at half the experts
+            env["NI_EXPERT_STORE"] = f"{experts / 1e9:.3f}"
+            env.setdefault("NI_GPU_HEAT", "1")
         self.process = subprocess.Popen(
             [DORA, "serve", "--model", model, "--private", "--local"]
             + ["--port", str(self.port), "--slots", str(slots)]
@@ -274,11 +286,21 @@ class Dora:
         finally:
             connection.close()
 
-    def wait_until_ready(self):
+    def restarted(self, experts):
+        """The same model on the same port with another share of its experts in RAM.
+        This one must be stopped first."""
+        return Dora(
+            self.model, self.mode, self.context, self.slots, self.name, experts, self.port
+        )
+
+    def wait_until_ready(self, fatal=True):
         while True:
             if self.process.poll() is not None:
                 time.sleep(0.2)  # Let the last lines arrive
-                sys.exit("\n".join([*self.log][-15:] + ["Dora stopped while starting."]))
+                lines = [*self.log][-15:] + ["Dora stopped while starting."]
+                if fatal:
+                    sys.exit("\n".join(lines))
+                raise RuntimeError(" ".join(lines[-3:]))
             try:
                 models = self._get("/v1/models")["data"]
                 break
@@ -306,6 +328,11 @@ class Dora:
             "chip": sysctl("machdep.cpu.brand_string"),
             "memory_total": int(sysctl("hw.memsize")),
         }
+        if self.name == QWEN4["name"]:
+            # The page offers the share of experts kept in RAM; None is all, as loaded
+            # without the expert store
+            info["experts_choice"] = True
+            info["experts"] = self.experts and round(100 * self.experts / QWEN4["experts"])
         if gpu := re.search(r"GPU: .*?, (\d+) cores", log):
             info["gpu_cores"] = int(gpu[1])
         if drafter := re.search(r"(DFlash\d*) drafter .*?: (\d+) layers.*?([\d.]+ GB)", log):
@@ -800,6 +827,7 @@ def parse_request(body):
 class Handler(BaseHTTPRequestHandler):
     dora = turns = memory = None
     max_tokens = 2048
+    reloading = threading.Lock()  # held while /experts restarts Dora
     disable_nagle_algorithm = True
 
     def log_message(self, *args):
@@ -820,6 +848,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/info":
             self._send(200, self.dora.info)
         elif self.path == "/status":
+            if self.reloading.locked():
+                return self._send(200, {"loading": True})
             status = self.dora.status()
             if self.memory:
                 status["memory"] = self.memory.status()
@@ -839,7 +869,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/memory-llm/v1/chat/completions" and self.memory:
             return self._memory_llm()
-        if self.path not in ("/chat", "/forget"):
+        if self.path not in ("/chat", "/forget", "/experts"):
             return self._send(404, {"error": "not found"})
         # Requiring JSON makes browsers block cross-site requests
         if self.headers.get_content_type() != "application/json":
@@ -850,9 +880,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.memory:
                     raise ValueError("memory is off")
                 return self._memories(self.memory.forget, str(body["id"]))
+            if self.path == "/experts":
+                return self._experts(body["percent"])
             messages, temperature = parse_request(body)
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             return self._send(400, {"error": f"bad request: {error}"})
+        if self.reloading.locked():
+            return self._send(503, {"error": "The model is reloading. Try again in a moment."})
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
@@ -868,6 +902,41 @@ class Handler(BaseHTTPRequestHandler):
             if memory:
                 previous = messages[-2]["content"] if len(messages) > 2 else ""
                 memory.retain(messages[-1]["content"], previous)
+
+    def _experts(self, percent):
+        """Restarts Dora with `percent` of Qwen4's experts in RAM (None: all of them, as
+        without the expert store) and answers with the new /info."""
+        if percent is not None and not (type(percent) in (int, float) and 5 <= percent <= 100):
+            raise ValueError("percent is a number from 5 to 100, or null")
+        if not self.dora.info.get("experts_choice"):
+            return self._send(400, {"error": "Only Qwen4-35B-A3B has this choice."})
+        if self.memory:
+            return self._send(409, {"error": "Not while long-term memory is on: restart with --no-memory."})
+        if self.turns.chats or not self.reloading.acquire(blocking=False):
+            return self._send(409, {"error": "Wait for the reply or the reload in progress to finish."})
+        try:
+            old = self.dora
+            experts = percent and int(QWEN4["experts"] * percent / 100)
+            print(f"Reloading with {'all' if percent is None else f'{percent:g}% of'} experts in RAM ...", flush=True)
+            old.stop()
+            error = None
+            for choice in (experts, old.experts):
+                new = old.restarted(choice)
+                try:
+                    new.wait_until_ready(fatal=False)
+                    break
+                except RuntimeError as failure:
+                    # Back to what was running
+                    new.stop()
+                    error = error or str(failure)
+            else:
+                return self._send(500, {"error": f"Dora did not start again: {error}"})
+            Handler.dora = self.turns.dora = new
+            if error:
+                return self._send(500, {"error": f"Kept the previous setting: {error}"})
+            self._send(200, new.info)
+        finally:
+            self.reloading.release()
 
     def _reply(self, messages, temperature, memory):
         if memory:
@@ -959,6 +1028,8 @@ aside { overflow-y: auto; padding: 20px; background: var(--panel); border-left: 
   font-size: 14px; line-height: 1.5; }
 #title { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 #new { padding: 4px 12px; border-radius: 8px; }
+#experts-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; }
+#experts { height: 32px; border-radius: 8px; }
 aside h1 { margin: 0; min-width: 0; font-size: 19px; overflow-wrap: anywhere; }
 aside h2 { margin: 26px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
 .sub { color: var(--muted); }
@@ -1014,6 +1085,16 @@ details { margin-top: 8px; } summary { cursor: pointer; }
   <div class="big"><span id="ram">–</span> <small>GB used by Dora</small></div>
   <div id="bar" aria-hidden="true"><i id="bar-dora"></i><i id="bar-memory"></i><i id="bar-other"></i></div>
   <dl id="memory"></dl>
+  <label id="experts-row" hidden>Experts kept in RAM
+    <select id="experts">
+      <option value="">All (fastest)</option>
+      <option value="75">75%</option>
+      <option value="50">50%</option>
+      <option value="25">25%</option>
+      <option value="10">10%</option>
+    </select>
+  </label>
+  <div class="sub" id="experts-note"></div>
 
   <section id="remember" hidden>
     <h2>Long-term memory</h2>
@@ -1090,6 +1171,12 @@ async function showInfo() {
   const a = info.architecture;
   $("name").textContent = info.name;
   $("class").textContent = a ? a.class : "";
+  $("experts-row").hidden = !info.experts_choice;
+  const share = info.experts ? String(info.experts) : "";
+  if (![...$("experts").options].some(o => o.value === share)) $("experts").add(new Option(`${share}%`, share));
+  $("experts").value = share;
+  $("experts-note").textContent = share
+    ? "The rest are read from the SSD when a token needs them: less RAM, slower, the same replies." : "";
   if (a) {
     const full = a.layers.filter(t => t === "full_attention").length;
     $("layers").innerHTML = a.layers.map(t => `<i class="${t === "full_attention" ? "full" : ""}"></i>`).join("");
@@ -1154,6 +1241,11 @@ async function showFacts() {
 async function showMemory() {
   try {
     const s = await (await fetch("/status")).json();
+    if (s.loading) {
+      $("ram").textContent = "–";
+      rows("memory", [["Dora", "Reloading the model…"]]);
+      return setTimeout(showMemory, 1000);
+    }
     if (!s.running || !s.dora) throw new Error();
     if (waiting) waiting.textContent = s.low_memory ? "Low memory, reloading the model…" : "Reading prompt…";
     const total = info.memory_total, mem = s.hindsight ?? 0, other = Math.max(0, s.used - s.dora - mem);
@@ -1384,6 +1476,24 @@ else {
   $("voice").textContent = "This browser has no speech recognition. Use Chrome, Edge or Safari to speak.";
 }
 reset();
+$("experts").addEventListener("change", async () => {
+  const select = $("experts");
+  select.disabled = true;
+  $("experts-note").textContent = "Reloading the model. This takes up to a minute…";
+  let problem = "";
+  try {
+    const response = await fetch("/experts", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({percent: select.value ? Number(select.value) : null}),
+    });
+    if (!response.ok) problem = (await response.json()).error;
+  } catch (error) {
+    problem = "The reload did not finish: " + error.message;
+  }
+  await showInfo();
+  if (problem) $("experts-note").textContent = problem;
+  select.disabled = false;
+});
 showInfo().then(showMemory);
 </script>
 </body>
@@ -1405,6 +1515,14 @@ def main():
         action=argparse.BooleanOptionalAction,
         help="long-term memory with Hindsight (default: on, but off for qwen4)",
     )
+    parser.add_argument(
+        "--experts",
+        type=float,
+        metavar="PERCENT",
+        help="qwen4: the share of its experts kept in RAM, 5 to 100. The rest are read "
+        "from the SSD when a token needs them: less RAM, slower, the same replies "
+        "(default: all of them, without the expert store)",
+    )
     parser.add_argument("--max-tokens", type=int, default=2048, help="per reply")
     parser.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
@@ -1412,6 +1530,10 @@ def main():
     if qwen4 and args.mode == "draft":
         parser.error("qwen4 has no draft model: use --mode mtp or plain")
     args.mode = args.mode or ("mtp" if qwen4 else "draft")
+    if args.experts is not None and not qwen4:
+        parser.error("--experts is for --model qwen4")
+    if args.experts is not None and not 5 <= args.experts <= 100:
+        parser.error("--experts takes a percentage from 5 to 100")
     if not os.path.exists(DORA):
         sys.exit(f"{DORA} not found. Build Dora, or set DORA_BIN to its path.")
 
@@ -1436,12 +1558,22 @@ def main():
     elif want_memory and not use_memory:
         print("Long-term memory is off: Hindsight is not installed in ~/dora-memory.")
 
-    if qwen4 and (warning := low_memory_warning(title, QWEN4["memory"])):
+    experts, needed = None, QWEN4["memory"]
+    if qwen4 and args.experts is not None:
+        experts = int(QWEN4["experts"] * args.experts / 100)
+        needed += experts + QWEN4["streaming"] - QWEN4["experts"]
+        print(
+            f"Experts: {args.experts:g}% in RAM ({experts / 1e9:.1f} GB), the rest read from "
+            f"the SSD. About {needed / 2**30:.0f} GB of RAM in all."
+        )
+    if qwen4 and (warning := low_memory_warning(title, needed)):
         print(warning)
     print(f"Loading {args.model} ({args.mode}) ...", flush=True)
     # One slot each for the chat, the choice of facts and Hindsight's requests. With
     # their prompt_cache_key none pushes another out of Dora's cache
-    dora = Dora(model, args.mode, args.context, slots=3 if use_memory else 1, name=title)
+    dora = Dora(
+        model, args.mode, args.context, slots=3 if use_memory else 1, name=title, experts=experts
+    )
     memory = None
     try:
         dora.wait_until_ready()
@@ -1458,7 +1590,7 @@ def main():
     finally:
         if memory:
             memory.stop()
-        dora.stop()
+        (Handler.dora or dora).stop()
 
 
 if __name__ == "__main__":

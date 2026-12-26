@@ -583,6 +583,21 @@ class Qwen35 : public Model {
                                  const std::function<void()>& between);
   // the Q2_0 kernels' slot-table twins run (prewarm list)
   virtual bool q20_arena() const { return false; }
+  // MLX affine experts streamed from the SSD (Qwen4Exp, NI_EXPERT_STORE=<GB> on a 4-bit pack; expert_store.h): the
+  // arena's chunks, a layer's slot table and the nine planes' byte offsets in a slot (gw gs gb uw us ub dw ds db)
+  struct ArenaExperts {
+    Buffer a0, a1, slots;
+    uint32_t off[9] = {};
+  };
+  // Decode / verify rows, once ridx_ holds their R * k routed ids: the store's handshake, then the layer's experts in
+  // the arena (the *_slot row kernels); nullptr: the stacked planes, as loaded
+  virtual const ArenaExperts* a4_rows_fetch(Encoder& e, const Layer& L, int R) {
+    (void)e, (void)L, (void)R;
+    return nullptr;
+  }
+  // A prefill chunk of T rows, once ridx_ holds its n routed ids: the store's handshake, then the routed experts
+  // copied from the arena into the stacked planes the layer's QLinears point at. Nothing with resident experts.
+  virtual void a4_prefill_fetch(Encoder& e, const Layer& L, uint32_t n, int T) { (void)e, (void)L, (void)n, (void)T; }
   std::string tname(const std::string& canonical) const;
   // config.json's quantization blocks for qlin (load_config's; models with their own config parsing call it)
   static void load_quant_config(const std::string& dir);
@@ -599,6 +614,8 @@ class Qwen35 : public Model {
     const QLinear* L;
     Buffer y;
   };
+  // the next layer's router added to a row pass's router dispatch (its top-k is read ahead by the store)
+  virtual void a4_pred_seg(const Layer& L, std::vector<Seg>& segs) { (void)L, (void)segs; }
   void enc_qmv_multi(Encoder& e, std::vector<Seg> segs, const Buffer& x, const Tensor* norm,
                      const Buffer* xn_out = nullptr);
   // NI_QMVF (default on): R <= 2 token rows of up to 4 matrices sharing x (4- or 8-bit group 64, one width) in one

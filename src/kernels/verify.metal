@@ -274,14 +274,26 @@ struct AttnRowsParams {
 // ---- per-row MoE (R tokens, each with its own k experts) ----
 // gate/up grid: (row tiles over max(I,SI), k+1 slots, R rows). xn: [R, D] normalized inputs.
 // h: [R, k+1, Imax]. idx: [R, k].
-template <int GS, int SBITS, bool FUSE>
+// Byte offsets of an expert's nine planes inside a slot of the streamed store's arena (a4::slot_layout's order)
+struct A4Slot {
+  uint gw, gs, gb, uw, us, ub, dw, ds, db;
+};
+// Expert e's slot: the layer's slot table word is chunk << 28 | 16 KiB page (expert_store.h)
+NI_INLINE const device uchar* a4_slot(const device uchar* a0, const device uchar* a1, const device uint* slots, uint e) {
+  const uint sw = slots[e];
+  return ((sw >> 28) != 0u ? a1 : a0) + ulong(sw & 0x0FFFFFFFu) * 16384ul;
+}
+
+// SLOT: the routed experts' planes come from slots of the store's arena (gw = chunk 0, uw = chunk 1, slots = the
+// layer's slot table, so = the planes' offsets); the arithmetic is the stacked form's.
+template <int GS, int SBITS, bool FUSE, bool SLOT>
 NI_INLINE void moe_gu_rows_impl(const device uint32_t* gw, const device bfloat* gsc, const device bfloat* gbi,
                                 const device uint32_t* uw, const device bfloat* usc, const device bfloat* ubi,
                                 const device uint32_t* sgw, const device bfloat* sgs, const device bfloat* sgb,
                                 const device uint32_t* suw, const device bfloat* sus, const device bfloat* sub,
                                 const device float* xn, device float* h, constant MoeParams& p,
                                 const device uint* idx, uint3 tgp, uint tid, uint ntg, uint sg, uint nsg, uint lane,
-                                threadgroup float* xs) {
+                                threadgroup float* xs, const device uint* slots, A4Slot so) {
   constexpr int ROWS = 2;
   const uint slot = tgp.y, r = tgp.z;
   const bool shared = slot == p.k;
@@ -297,8 +309,14 @@ NI_INLINE void moe_gu_rows_impl(const device uint32_t* gw, const device bfloat* 
     G = sgw; Gs = sgs; Gb = sgb; U = suw; Us = sus; Ub = sub;
   } else {
     uint e = idx[r * p.k + slot];
-    G += e * N * wpr; U += e * N * wpr;
-    Gs += e * N * gpr; Gb += e * N * gpr; Us += e * N * gpr; Ub += e * N * gpr;
+    if (SLOT) {
+      const device uchar* b = a4_slot((const device uchar*)gw, (const device uchar*)uw, slots, e);
+      G = (const device uint32_t*)(b + so.gw); Gs = (const device bfloat*)(b + so.gs); Gb = (const device bfloat*)(b + so.gb);
+      U = (const device uint32_t*)(b + so.uw); Us = (const device bfloat*)(b + so.us); Ub = (const device bfloat*)(b + so.ub);
+    } else {
+      G += e * N * wpr; U += e * N * wpr;
+      Gs += e * N * gpr; Gb += e * N * gpr; Us += e * N * gpr; Ub += e * N * gpr;
+    }
   }
   float ag[ROWS], au[ROWS];
   if (FUSE && !shared) {
@@ -332,14 +350,33 @@ NI_INLINE void moe_gu_rows_impl(const device uint32_t* gw, const device bfloat* 
                        uint3 ntg3 [[threads_per_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],   \
                        uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {    \
     threadgroup float xs[4096];                                                                             \
-    moe_gu_rows_impl<GS, SBITS, FUSE>(gw, gsc, gbi, uw, usc, ubi, sgw, sgs, sgb, suw, sus, sub, xn, h, p, idx, tgp, tid, \
-                         ntg3.x, sg, nsg, lane, xs);                                                        \
+    moe_gu_rows_impl<GS, SBITS, FUSE, false>(gw, gsc, gbi, uw, usc, ubi, sgw, sgs, sgb, suw, sus, sub, xn, h, p, idx, tgp, tid, \
+                         ntg3.x, sg, nsg, lane, xs, idx, A4Slot{});                                         \
   }
 NI_MOE_GU_ROWS(moe_gate_up_rows_g64, 64, 4, true)
 NI_MOE_GU_ROWS(moe_gate_up_rows_g32_s8, 32, 8, false)
 // 4-bit group-64 experts with an 8-bit shared expert (Qwen4-35B-A3B): bit for bit moeg_gu_rows_f4g64_f8g64, whose gate
 // and up each read x (M1 Pro, 40 layers of 4 rows: 11.9 -> 9.4 ms)
 NI_MOE_GU_ROWS(moe_gate_up_rows_g64_s8, 64, 8, true)
+// The same kernel with the routed experts read from the streamed store's arena (Qwen4Exp with NI_EXPERT_STORE on a
+// 4-bit pack): buffers 0 / 1 the arena's chunks, 2 the layer's slot table, 16 the planes' offsets in a slot.
+#define NI_MOE_GU_ROWS_SLOT(NAME, GS, SBITS, FUSE)                                                                 \
+  [[kernel]] void NAME(const device uint32_t* a0 [[buffer(0)]], const device uint32_t* a1 [[buffer(1)]],     \
+                       const device uint* slots [[buffer(2)]],                                               \
+                       const device uint32_t* sgw [[buffer(6)]], const device bfloat* sgs [[buffer(7)]],     \
+                       const device bfloat* sgb [[buffer(8)]], const device uint32_t* suw [[buffer(9)]],     \
+                       const device bfloat* sus [[buffer(10)]], const device bfloat* sub [[buffer(11)]],     \
+                       const device float* xn [[buffer(12)]], device float* h [[buffer(13)]],                \
+                       constant MoeParams& p [[buffer(14)]], const device uint* idx [[buffer(15)]],          \
+                       constant A4Slot& so [[buffer(16)]],                                                   \
+                       uint3 tgp [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]], \
+                       uint3 ntg3 [[threads_per_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],   \
+                       uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {    \
+    threadgroup float xs[4096];                                                                             \
+    moe_gu_rows_impl<GS, SBITS, FUSE, true>(a0, sgs, sgb, a1, sgs, sgb, sgw, sgs, sgb, suw, sus, sub, xn, h, p, idx, tgp, \
+                         tid, ntg3.x, sg, nsg, lane, xs, slots, so);                                        \
+  }
+NI_MOE_GU_ROWS_SLOT(moe_gate_up_rows_g64_s8_slot, 64, 8, true)
 
 // down grid: (row tiles over D, R). x[r, row] += sum_slot wts[r, slot] * (down_slot[row] . h[r, slot]).
 // The shared expert's down projection may use a different quantization (sbits/sgs below).
