@@ -1,0 +1,118 @@
+diff --git a/tools/ni_run.cpp b/tools/ni_run.cpp
+index 6046f514..02a634ad 100644
+--- a/tools/ni_run.cpp
++++ b/tools/ni_run.cpp
+@@ -48,6 +48,7 @@ static double footprint_mb() {
+   return vi.phys_footprint / 1e6;
+ }
+ 
++namespace ni { extern int g_probe; }
+ int main(int argc, char** argv) {
+   if (argc < 3) {
+     fprintf(stderr, "usage: ni_run <model_dir> <ids> [n_gen] [temp] [--dump-logits f]\n");
+@@ -777,21 +778,63 @@ int main(int argc, char** argv) {
+     std::vector<int> acc_hist(D + 1, 0);
+     bool stop2 = false;
+     double gpu_sum = 0;
++    std::vector<std::vector<double>> probe_ms;
++    std::vector<int> probe_v;
+     while (int(out.size()) < n_gen && !stop2) {
++      // NI_PROBE_AB=0,1,4 (measuring): g_probe takes the next value every cycle; GPU ms per value at the end
++      static const std::vector<int> pv = [] {
++        std::vector<int> v;
++        if (const char* q = getenv("NI_PROBE_AB")) {
++          std::stringstream ss(q);
++          for (std::string t; std::getline(ss, t, ',');) v.push_back(atoi(t.c_str()));
++        }
++        return v;
++      }();
++      const size_t arm = pv.empty() ? 0 : size_t(cycles) % pv.size();
++      if (!pv.empty()) g_probe = pv[arm];
+       double tc0 = now_ms();
+       grow(P + D + 3);  // nothing in flight: every cycle is waited for
+       static const bool split_t = getenv("NI_SPEC_SPLIT") != nullptr;  // timing: drafts and verify apart
+       std::unique_ptr<Encoder> ed;
+       auto e = g.begin();
++      int nd = D;  // this cycle's drafts
++      // NI_SPEC_TAU=<p> (measuring, Qwen 4): drafting stops where the product of the drafts' probabilities falls below p,
++      // and only the drafts above it are verified; NI_SPEC_CONF=1 prints each cycle's probabilities
++      static const double tau = getenv("NI_SPEC_TAU") ? atof(getenv("NI_SPEC_TAU")) : -1.0;
++      static const bool conf = getenv("NI_SPEC_CONF") != nullptr;
++      auto* q4 = tau >= 0 || conf ? dynamic_cast<Qwen4Exp*>(&m) : nullptr;
++      std::vector<double> dp;
++      if (q4) {
++        double prod = 1;
++        nd = 0;
++        for (int k = 1; k <= D; ++k) {
++          if (k == 1) m.encode_mtp(*e, s, P - c, c, P - c + 1, m.hidden_rows(), h_row0, P + 1);
++          else m.encode_mtp(*e, s, P + k - 2, 1, P + k - 1, m.mtp_post(), k == 2 ? c - 1 : 0, P + k, false);
++          e->commit_and_wait();
++          gpu_sum += e->gpu_ms();
++          e = g.begin();
++          const float* l = static_cast<const float*>(q4->draft_logits().ptr());
++          const int V = 32768 + int(m.config().vocab) - 248044;
++          float mx = l[0];
++          for (int i = 1; i < V; ++i) mx = std::max(mx, l[i]);
++          double z = 0;
++          for (int i = 0; i < V; ++i) z += std::exp(l[i] - mx);
++          dp.push_back(1 / z);
++          prod /= z;
++          if (prod < tau) break;
++          nd = k;
++        }
++      } else {
+       m.encode_mtp(*e, s, P - c, c, P - c + 1, m.hidden_rows(), h_row0, P + 1);
+       for (int k = 2; k <= D; ++k)
+         m.encode_mtp(*e, s, P + k - 2, 1, P + k - 1, m.mtp_post(), k == 2 ? c - 1 : 0, P + k, false);
++      }
+       if (split_t) {
+         e->commit_and_wait();
+         ed = std::move(e);
+         e = g.begin();
+       }
+-      m.encode_verify(*e, s, P, D + 1, sp, uint32_t(P));
++      m.encode_verify(*e, s, P, nd + 1, sp, uint32_t(P));
+       e->commit_and_wait();
+       gpu_sum += e->gpu_ms();
+       if (split_t) {
+@@ -804,7 +847,12 @@ int main(int argc, char** argv) {
+       const int* y = m.samples();
+       int* tk = s.tokens();
+       int a = 0;
+-      while (a < D && tk[P + 1 + a] == y[a]) ++a;
++      while (a < nd && tk[P + 1 + a] == y[a]) ++a;
++      if (conf) {
++        fprintf(stderr, "conf %d %d", nd, a);
++        for (double q : dp) fprintf(stderr, " %.4f", q);
++        fprintf(stderr, "\n");
++      }
+       if (getenv("NI_TRACE"))
+         fprintf(stderr, "P=%d c=%d draft=%d y0=%d a=%d wall=%.1fms gpu=%.1fms\n", P, c, tk[P + 1], y[0], a,
+                 now_ms() - tc0, e->gpu_ms());
+@@ -816,6 +864,12 @@ int main(int argc, char** argv) {
+             if (tk[P + i] == eos) stop2 = true;
+         if (stop2) break;
+       }
++      if (!pv.empty()) {
++        probe_ms.resize(pv.size());
++        static const bool on_drafts = getenv("NI_PROBE_DRAFTS") != nullptr;  // with NI_SPEC_SPLIT: the drafts' time instead
++        if (cycles >= int(pv.size())) probe_ms[arm].push_back(on_drafts && ed ? ed->gpu_ms() : e->gpu_ms());
++        probe_v = pv;
++      }
+       m.commit_rows(s, a + 1);
+       ++cycles;
+       accepted += a;
+@@ -826,6 +880,13 @@ int main(int argc, char** argv) {
+     }
+     double td = now_ms() - ts;
+     if (Encoder::profiling()) Encoder::profile_report(cycles);
++    for (size_t i = 0; i < probe_ms.size(); ++i) {
++      auto v = probe_ms[i];
++      std::sort(v.begin(), v.end());
++      auto q = [&](double f) { return v[size_t(f * double(v.size() - 1))]; };
++      if (!v.empty()) fprintf(stderr, "probe %3d: n %4zu  GPU ms p1 %.3f p2 %.3f p5 %.3f p10 %.3f p25 %.3f p50 %.3f\n", probe_v[i], v.size(),
++                              q(.01), q(.02), q(.05), q(.1), q(.25), q(.5));
++    }
+     printf("ids:");
+     for (int t : out) printf(" %d", t);
+     printf("\n");
