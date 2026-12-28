@@ -10,3 +10,5 @@ __pycache__/
 .ruff_cache/
 docs/site/leaderboard-data.js
 .vercel
+# Claude Code's local settings and skill links (AGENTS.md)
+.claude/

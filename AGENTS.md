@@ -39,6 +39,11 @@ across requests still has to say where the state lives and how to reset it.
   On 2026-11-23, the ni_run/Inkling2 near-miss selected load_qwen, which cannot load Inkling2; the engine selects it separately.
 - `.dsh/skills/verify-kapitsa` drives the CLI and server and keeps evidence; its `vk checks` reads the diff
   against `origin/main` and says whether a PR needs a GPU run and on which models.
+- `.dsh/skills/harness2` is the loop for speed work (inference speed, a Metal kernel, drafting): read its `SKILL.md` and
+  `library/INDEX.md`, what was already tried, before proposing a change.
+- Skills live in `.dsh/skills/`. Claude Code looks in `.claude/skills/`, which git ignores, so link them once per clone,
+  from the repo root: `mkdir -p .claude/skills && ln -sfn ../../.dsh/skills/harness2 .claude/skills/harness2` (the same
+  for `verify-kapitsa`). Without the link, read the `SKILL.md` directly.
 
 ## Build and test (exact commands)
 
