@@ -633,8 +633,13 @@ void Qwen35::v8_disp(Encoder& e, uint32_t x, uint32_t y, uint32_t z, uint32_t fl
 }
 
 bool Qwen35::enc_x8(Encoder& e, const Buffer& x, int R, int K, const Tensor* norm, bool lo, int x_ld,
-                    const Buffer* xn_out, bool tw) {
+                    const Buffer* xn_out, bool tw, float act) {
   if (K % 64 || R < 1 || R > (v8w_R_ ? v8w_R_ : 8)) fatal("x8_prep: K=%d R=%d", K, R);
+  // the table of these rows is there already (enc_x8_mix)
+  const bool ready = x8_ready_ && x8_ready_R_ == R && K == cfg_.hidden && !norm && !lo && !tw && act == 0.0f &&
+                     (!x_ld || x_ld == K) && x.mtl == xrn_.mtl && x.offset == xrn_.offset;
+  x8_ready_ = false;
+  if (ready) return false;
   // x8_prep2 (default): K/256 threadgroups, coalesced table stores; NI_V8_PREP=1: x8_prep (8 threadgroups)
   static const bool prep1 = env_int("NI_V8_PREP", 2) == 1;
   const bool v2 = !prep1 && K % 256 == 0;
@@ -643,7 +648,11 @@ bool Qwen35::enc_x8(Encoder& e, const Buffer& x, int R, int K, const Tensor* nor
   if (norm && (v8_knobs().skip & 256)) return wt;
   kp::X8Prep p{uint32_t(K), uint32_t(R), uint32_t(x_ld ? x_ld : K), norm ? 1u : 0u, xn_out ? 1u : 0u, cfg_.eps,
                uint32_t(K), lo ? 1u : 0u, v8_knobs().prepu ? 1u : 0u, wt ? 1u : 0u};
-  e.use(pipe8(v2 ? "x8_prep2" : "x8_prep"));
+  if (act != 0.0f) {
+    if (!v2 || norm || v8w_R_) fatal("x8_prep: an activation needs x8_prep2 without a norm (K=%d)", K);
+    p.eps = act;
+  }
+  e.use(pipe8(act != 0.0f ? "x8_prep2_act" : v2 ? "x8_prep2" : "x8_prep"));
   e.buf(0, x);
   e.buf(1, norm ? norm->buf : x);
   e.buf(2, v8t_);
@@ -656,6 +665,20 @@ bool Qwen35::enc_x8(Encoder& e, const Buffer& x, int R, int K, const Tensor* nor
   if (v8w_R_) v8_disp(e, uint32_t(K / 256), 1, 1, kV8wY, 256);  // a wide tree verify: the live row tiles
   else e.dispatch(v2 ? uint32_t(K / 256) : 8u, 1, 1, 256);
   return wt;
+}
+
+// hc_mix of R rows and the X8 table of its output: u = mean_s sigmoid(m) * xn to xrn_, and v8t_ / v8s_ hold u's table
+// for the block's first GEMM (the next enc_x8 of xrn_ finds it ready)
+void Qwen35::enc_x8_mix(Encoder& e, const Buffer& m, const Buffer& xn, int R) {
+  const uint32_t D = uint32_t(cfg_.hidden);
+  kp::X8Prep p{D, uint32_t(R), D, 0u, 1u, cfg_.eps, D, 0u, 0u, 0u};
+  e.use(pipe8("x8_prep2_mix"));
+  e.buf(0, m); e.buf(1, xn); e.buf(2, v8t_); e.buf(3, v8s_); e.buf(4, xrn_);
+  e.val(5, p);
+  e.buf(6, v8tl_); e.buf(7, v8sl_); e.buf(8, v8tl_);
+  e.dispatch(D / 256, 1, 1, 256);
+  x8_ready_ = true;
+  x8_ready_R_ = R;
 }
 
 // Tiling of the qmm8 grid: nf fragments (8 rows each) per simdgroup, cs column blocks per threadgroup,

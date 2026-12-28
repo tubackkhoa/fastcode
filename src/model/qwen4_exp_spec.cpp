@@ -425,6 +425,7 @@ void Qwen4Exp::encode_mtp(Encoder& e, Seq& s, int mpos0, int R, int tok0, const 
   if (!mtp_loaded_) fatal("no MTP head");
   if (R > kMaxVerify) fatal("encode_mtp: R=%d", R);
   const uint32_t D = uint32_t(cfg_.hidden), S = uint32_t(c4_.hc), SD = S * D;
+  x8_ready_ = false;  // xrn_ is written below without its X8 table
   enc_embed(e, s.tok, tok0, R, mtp_e_);
   if (s.embeds) vision::enc_embed_runs(e, *s.embeds, tok0, R, mtp_e_, int(D));  // image rows (prompt history)
   const HcParams p{uint32_t(R), D, S, 0, 0, cfg_.eps};

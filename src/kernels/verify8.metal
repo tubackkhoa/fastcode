@@ -159,12 +159,15 @@ NI_INLINE uint v8t_input_of_slot(uint s) {
 // memory). With norm, every threadgroup computes the 8 row norms itself (each reads the rows once).
 // grid: K / 256 threadgroups x 256 threads (K a multiple of 256); x row tiles (grid y, v8_tiles: rows 8 y ..
 // 8 y + 7 into tile y's tables, K * 8 halfs / K / 64 * 8 sums apart; the T table's rows 8 y ..).
-template <bool ROWS_NORM>
+// ACT: v = silu(v * eps) instead of a norm (hc_act folded into the up projection's table; eps carries 1 / S)
+// MIX: x is the up projection's [R, 4, K] logits and mx the normalized streams: v = the block input (hc_mix's sum), its
+// fp32 rows to xn (hc_mix folded into the block's first table)
+template <bool ROWS_NORM, bool ACT = false, bool MIX = false>
 NI_INLINE void x8_prep2_impl(const device float* x, const device bfloat* w, device half* table,
                              device float* sums, device float* xn, constant X8PrepParams& p,
                              device half* table_lo, device float* sums_lo, device half* table_t,
                              threadgroup half (*stg)[8][256], threadgroup float* inv_s, threadgroup float* red,
-                             uint2 tg2, uint tid, uint sg, uint lane) {
+                             uint2 tg2, uint tid, uint sg, uint lane, const device float* mx = nullptr) {
   const uint tg = tg2.x, tile = tg2.y;
   if (tile) {  // a row tile past the first: its rows and tables
     x += 8 * tile * p.x_ld;
@@ -216,7 +219,17 @@ NI_INLINE void x8_prep2_impl(const device float* x, const device bfloat* w, devi
   }
   const uint k0 = tg * 256 + lane * 8;  // this lane's 8 inputs of row t
   float v[8];
-  if (live) {
+  if (MIX) {
+    for (int i = 0; i < 8; ++i) {
+      float acc = 0.0f;
+      if (live)
+        for (uint st = 0; st < 4; ++st) {
+          const uint o = (t * 4 + st) * p.K + k0 + i;
+          acc += sigmoid(x[o]) * mx[o];
+        }
+      v[i] = acc / 4.0f;
+    }
+  } else if (live) {
     const float4 a = *(const device float4*)(xr + k0), b = *(const device float4*)(xr + k0 + 4);
     v[0] = a.x; v[1] = a.y; v[2] = a.z; v[3] = a.w; v[4] = b.x; v[5] = b.y; v[6] = b.z; v[7] = b.w;
   } else {
@@ -227,6 +240,8 @@ NI_INLINE void x8_prep2_impl(const device float* x, const device bfloat* w, devi
     const float inv = inv_s[t];
     for (int i = 0; i < 8; ++i) v[i] = v[i] * inv * float(w[k0 + i]);
   }
+  if (ACT)
+    for (int i = 0; i < 8; ++i) v[i] = silu(v[i] * p.eps);
   if (p.write_xn && live) {
     *(device float4*)(xn + t * p.xn_ld + k0) = float4(v[0], v[1], v[2], v[3]);
     *(device float4*)(xn + t * p.xn_ld + k0 + 4) = float4(v[4], v[5], v[6], v[7]);
@@ -290,6 +305,32 @@ NI_INLINE void x8_prep2_impl(const device float* x, const device bfloat* w, devi
   threadgroup float inv_s[8];
   x8_prep2_impl<false>(x, w, table, sums, xn, p, table_lo, sums_lo, table_t, stg, inv_s,
                            inv_s, tg2, tid, sg, lane);
+}
+
+[[kernel]] void x8_prep2_act(const device float* x [[buffer(0)]], const device bfloat* w [[buffer(1)]],
+                         device half* table [[buffer(2)]], device float* sums [[buffer(3)]],
+                         device float* xn [[buffer(4)]], constant X8PrepParams& p [[buffer(5)]],
+                         device half* table_lo [[buffer(6)]], device float* sums_lo [[buffer(7)]],
+                         device half* table_t [[buffer(8)]],
+                         uint2 tg2 [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+  threadgroup half stg[2][8][256];
+  threadgroup float inv_s[8];
+  x8_prep2_impl<false, true>(x, w, table, sums, xn, p, table_lo, sums_lo, table_t, stg, inv_s,
+                           inv_s, tg2, tid, sg, lane);
+}
+
+[[kernel]] void x8_prep2_mix(const device float* x [[buffer(0)]], const device float* mx [[buffer(1)]],
+                         device half* table [[buffer(2)]], device float* sums [[buffer(3)]],
+                         device float* xn [[buffer(4)]], constant X8PrepParams& p [[buffer(5)]],
+                         device half* table_lo [[buffer(6)]], device float* sums_lo [[buffer(7)]],
+                         device half* table_t [[buffer(8)]],
+                         uint2 tg2 [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+  threadgroup half stg[2][8][256];
+  threadgroup float inv_s[8];
+  x8_prep2_impl<false, false, true>(x, nullptr, table, sums, xn, p, table_lo, sums_lo, table_t, stg, inv_s,
+                           inv_s, tg2, tid, sg, lane, mx);
 }
 
 [[kernel]] void x8_prep2_rows_norm(const device float* x [[buffer(0)]], const device bfloat* w [[buffer(1)]],

@@ -582,8 +582,18 @@ void Qwen4Exp::load_mtp4() {
   };
   draft_head_[0] = rows_view(lm_head_, 0, draft_split_);
   draft_head_[1] = rows_view(lm_head_, draft_special0_, uint32_t(cfg_.vocab) - draft_special0_);
+  // An 8-bit output layer drafts from a 4-bit copy of those rows (37 MB; NI_KFLASH_DRAFT_Q4=0: its own rows), as Qwen35's head
+  // does. Drafting only: the verify reads the output layer itself. Qwen4-35B-A3B on an M1 Pro, 3 drafts: 3.83 -> 3.28 ms
+  // of GPU a cycle, 2.34 -> 2.41 / 2.94 -> 2.94 / 2.89 -> 2.89 tokens per cycle on three prompts, the same text
+  const char* q4 = kenv("DRAFT_Q4");
+  draft_q4_ = !full_draft_ && lm_head_.q8() && !(q4 && !strcmp(q4, "0"));
+  if (draft_q4_) {
+    draft_head_[0] = quantize_rows4(lm_head_, 0, draft_split_);
+    draft_head_[1] = quantize_rows4(lm_head_, draft_special0_, uint32_t(cfg_.vocab) - draft_special0_);
+  }
   mtp_loaded_ = true;
-  logi("MTP head loaded in %.0f ms (drafts over %s)", now_ms() - t0, full_draft_ ? "the full vocabulary" : "ids < 32768 + specials");
+  logi("MTP head loaded in %.0f ms (drafts over %s%s)", now_ms() - t0, full_draft_ ? "the full vocabulary" : "ids < 32768 + specials",
+       draft_q4_ ? ", a 4-bit copy of the output layer's rows" : "");
 }
 
 // Buffers beside Qwen35's (alloc_state): the 4-stream residual replaces x_, the mix's scratch, the indexer's rows,
@@ -1302,6 +1312,7 @@ void Qwen4Exp::enc_inject(Encoder& e, int R, const Buffer& X, const Buffer& inj)
 void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X, size_t x_row0, bool inject,
                            const Buffer& inj_prev, const Buffer& inj_out, const Buffer& u, uint32_t u_ld) {
   const uint32_t D = uint32_t(cfg_.hidden), S = uint32_t(c4_.hc), SD = S * D;
+  x8_ready_ = false;  // xrn_ is about to change
   // one row in two dispatches, hc_down + hc_up (NI_HC_ROW=1; off: 4-layer synthetic decode 640 vs 790 tok/s)
   static const bool fused = env_on("NI_HC_ROW");
   const uint32_t rank = uint32_t(c4_.hc_rank);
@@ -1415,12 +1426,27 @@ void Qwen4Exp::enc_gr_rows(Encoder& e, const GatedRes& g, int R, const Buffer& X
   else enc_qmvr(e, g.down, xn4_, hch_, R, false);
   const uint32_t n = uint32_t(R) * uint32_t(c4_.hc_rank);
   const float inv_s = 1.0f / float(S);
-  e.use(pipe("hc_act"));
-  e.buf(0, hch_); e.val(1, n); e.val(2, inv_s);
-  e.dispatch((n + 255) / 256, 1, 1, 256);
-  if (R == 1) enc_qmv(e, g.up, hch_, hcm_, nullptr, nullptr);
-  else if (gr8) enc_rows8(e, {{&g.up, hcm_}}, hch_, R, 0);
-  else enc_qmvr(e, g.up, hch_, hcm_, R, false);
+  // the 8-row path's small steps fold into the X8 tables they precede (NI_HC_X8=0: hc_act, hc_mix and a table each):
+  // the activation into the up projection's, the mix into the block's first one. The same outputs bit for bit, two
+  // dispatches fewer per gated residual (Qwen4-35B-A3B, M1 Pro: a 4-layer verify 7.70 -> 7.61 ms, the head included)
+  static const bool fold8 = env_int("NI_HC_X8", 1) != 0;
+  const bool x8 = fold8 && gr8 && !rows8_x2_ && R <= kMaxVerify;
+  if (x8 && rank % 256 == 0) {
+    enc_x8(e, hch_, R, int(rank), nullptr, false, 0, nullptr, false, inv_s);
+    enc_qmm8(e, {{&g.up, hcm_, 0u, false}}, R, v8t_, v8s_, false);
+  } else {
+    e.use(pipe("hc_act"));
+    e.buf(0, hch_); e.val(1, n); e.val(2, inv_s);
+    e.dispatch((n + 255) / 256, 1, 1, 256);
+    if (R == 1) enc_qmv(e, g.up, hch_, hcm_, nullptr, nullptr);
+    else if (gr8) enc_rows8(e, {{&g.up, hcm_}}, hch_, R, 0);
+    else enc_qmvr(e, g.up, hch_, hcm_, R, false);
+  }
+  if (x8 && S == 4 && D % 256 == 0 && u_ld == D && u.mtl == xrn_.mtl &&
+      u.offset == xrn_.offset) {
+    enc_x8_mix(e, hcm_, xn4_, R);
+    return;
+  }
   e.use(pipe("hc_mix"));
   e.buf(0, hcm_); e.buf(1, xn4_); e.buf(2, u);
   e.val(3, p); e.val(4, u_ld);

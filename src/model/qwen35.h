@@ -777,7 +777,10 @@ class Qwen35 : public Model {
   // x rows (fp32, x_ld floats apart) -> X8 table (+ group sums), optional RMSNorm, optional lo table.
   // tw: also the T table v8tt_ of qmm8t when that path is on (v8_tw()); returns whether it was written.
   bool enc_x8(Encoder& e, const Buffer& x, int R, int K, const Tensor* norm, bool lo = false, int x_ld = 0,
-              const Buffer* xn_out = nullptr, bool tw = false);
+              const Buffer* xn_out = nullptr, bool tw = false, float act = 0.0f);
+  void enc_x8_mix(Encoder& e, const Buffer& m, const Buffer& xn, int R);
+  bool x8_ready_ = false;  // v8t_ holds the table of xrn_'s x8_ready_R_ rows (enc_x8_mix)
+  int x8_ready_R_ = 0;
   // the 8-row GEMMs on the matrix units (qmm8t, src/kernels/tensor/verify8t.metal): an M5 and V8Knobs::tw
   bool v8_tw() const;
   // wide tree verifies (verify_wide_ok): the descriptor region and the plan kernel at the start of one, the growth of
