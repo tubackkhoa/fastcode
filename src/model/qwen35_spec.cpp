@@ -948,9 +948,12 @@ void Qwen35::enc_moe_rows(Encoder& e, const Layer& L, int R, const Buffer& x, bo
   else enc_qmvr_multi(e, rsegs, in ? *in : x, in ? nullptr : L.post_norm, R, &xrn_);
   kp::Topk tp{uint32_t(cfg_.experts), uint32_t(k), cfg_.norm_topk ? 1u : 0u};
   // E = 256, k <= 8 (Qwen3.5/3.6): the unrolled form; any other E <= 512, k <= 16: one simdgroup per row
-  e.use(pipe2(cfg_.experts == 256 && k <= 8 ? "moe_topk256_rows" : "moe_topk_rows"));
+  const RouteNear near = mtp_layer ? RouteNear{} : a4_near(L);
+  e.use(pipe2(near.lam > 0.0f ? "moe_topk256_rows_near"
+                              : cfg_.experts == 256 && k <= 8 ? "moe_topk256_rows" : "moe_topk_rows"));
   e.buf(0, rlog_); e.buf(1, slog_); e.buf(2, ridx_); e.buf(3, rwts_);
   e.val(4, tp);
+  if (near.lam > 0.0f) near.bind(e);
   e.dispatch(R, 1, 1, 32);
   if (!mtp_layer) route_note(e, L, R);
   if (L.eg.iq) {  // llama.cpp's IQ blocks (qwen35_iq.cpp)

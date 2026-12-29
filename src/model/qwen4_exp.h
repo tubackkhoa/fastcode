@@ -231,6 +231,7 @@ class Qwen4Exp : public Qwen35 {
   const ArenaExperts* a4_rows_fetch(Encoder& e, const Layer& L, int R) override;
   void a4_prefill_fetch(Encoder& e, const Layer& L, uint32_t n, int T) override;
   void a4_pred_seg(const Layer& L, std::vector<Seg>& segs) override;
+  RouteNear a4_near(const Layer& L) const override;
   bool a4_pred(const Layer& L) const;  // whether this row pass predicts the next layer's routing
   int layer_index(const Layer& L) const;  // its index in layers_, -1 for the MTP head's
   // the Q2_0 experts of decode / verify rows (routing in idx: R * k ids), through the store when there is one; with a

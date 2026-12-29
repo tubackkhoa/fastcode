@@ -481,6 +481,63 @@ NI_INLINE void topk256_row(const device float* logits, const device float* share
   topk256_row(logits, shared, idx, wts, p, r, lane, nullptr);
 }
 
+// The same top-k leaning to experts already in memory (NI_STORE_NEAR, streamed experts only; changes the output): the
+// row's best `keep` experts as they are, then the rest picked with lam * (max - min) of the row's logits added to
+// experts that have a slot. Weights come from the plain logits. The rule is LocalMaxxer's (MIT, route_biased).
+// A slot word of 0 is "absent" (and slot 0, which is then only not favoured); a stale word is harmless, since the
+// store's turn after this loads whatever was picked.
+struct NearParams {
+  float lam;
+  uint keep;
+};
+[[kernel]] void moe_topk256_rows_near(const device float* logits [[buffer(0)]], const device float* shared [[buffer(1)]],
+                                      device uint* idx [[buffer(2)]], device float* wts [[buffer(3)]],
+                                      constant TopkParams& p [[buffer(4)]], const device uint* slots [[buffer(5)]],
+                                      constant NearParams& np [[buffer(6)]], uint r [[threadgroup_position_in_grid]],
+                                      uint lane [[thread_index_in_simdgroup]]) {
+  constexpr uint PER = 8;
+  const device float* lg = logits + r * 256 + lane * PER;
+  float v[PER];
+  float mx = -INFINITY, mn = INFINITY;
+  for (uint i = 0; i < PER; ++i) {
+    v[i] = lg[i];
+    mx = max(mx, v[i]);
+    mn = min(mn, v[i]);
+  }
+  mx = simd_max(mx);
+  mn = simd_min(mn);
+  float sum = 0.0f;
+  for (uint i = 0; i < PER; ++i) sum += metal::fast::exp(v[i] - mx);
+  sum = simd_sum(sum);
+  const float lean = np.lam * (mx - mn);
+  float sel = 0.0f, w = 0.0f;
+  uint ii = 0;
+  for (uint q = 0; q < p.k; ++q) {
+    if (q == np.keep)
+      for (uint i = 0; i < PER; ++i)
+        if (slots[lane * PER + i] != 0) v[i] += lean;
+    float best = -INFINITY;
+    uint bi = 0;
+    for (uint i = 0; i < PER; ++i)
+      if (v[i] > best) { best = v[i]; bi = i; }
+    const float g = simd_max(best);
+    const uint win = simd_min(best == g ? lane * PER + bi : 0xffffffffu);
+    float pw = 0.0f;
+    if (win / PER == lane) {
+      v[win % PER] = -INFINITY;
+      pw = metal::fast::exp(lg[win % PER] - mx);
+    }
+    pw = simd_max(pw);
+    if (lane == q) { w = pw; ii = win; }
+    sel += pw;
+  }
+  if (lane < p.k) {
+    idx[r * p.k + lane] = ii;
+    wts[r * (p.k + 1) + lane] = p.norm ? w / sel : w / sum;
+  }
+  if (lane == p.k) wts[r * (p.k + 1) + p.k] = sigmoid(shared[r]);
+}
+
 // ---- Gated DeltaNet verify with a rollback tape ----
 // The committed ("base") conv window and recurrent state lag behind by the rows accepted in the
 // previous cycle (n_pend). Each verify first folds those rows in (conv: raw rows; recurrence: the

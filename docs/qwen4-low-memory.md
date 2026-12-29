@@ -53,6 +53,33 @@ Measured here through the server, one run each, with `NI_GPU_HEAT=1` (which `dor
 - **Elsewhere:** another engine with 25% of this model's experts in memory fell from about 100 to 25-33 tok/s on an
   M5 Pro ([vogella](https://vogella.com/blog/using-and-optimizing-qwen4-35b-a3b/)).
 
+### Preferring experts already in memory (optional, changes the replies)
+
+```bash
+python3 tools/dora_chat.py --model qwen4 --experts 50 --fast-experts
+NI_EXPERT_STORE=9.06 NI_STORE_NEAR=0.2 build/dora serve --model <folder>
+```
+
+Off by default. While decoding and checking drafts, a token's best 5 of 8 experts in each layer stay as the router ranked
+them, and the other 3 are picked with a bonus for experts that are in memory. `NI_STORE_NEAR` is the bonus as a share of
+the router's score range, `NI_STORE_NEAR_KEEP` (default 5) how many are left alone. Prompts are read exactly, and with
+every expert in memory the setting does nothing. The rule is
+[LocalMaxxer](https://github.com/LocalMaxxer/LocalMaxxer)'s; [arXiv 2610.34721](https://arxiv.org/abs/2610.34721) has a
+similar one.
+
+M1 Pro 32 GB, macOS 26.3.1, `ni_run` with MTP drafts, 128-160 tokens, two alternated rounds, medians, a desktop in use:
+
+| Experts in memory | New code | Prose | ms per cycle, code | Same top token | Mean KL | GSM8K, first 80 |
+|---|---:|---:|---:|---:|---:|---:|
+| 75% | 27.6 -> 30.4 tok/s | 33.0 -> 38.0 | 71 -> 66 | 97.9% | 0.007 | not run |
+| 50% | 22.2 -> 26.4 tok/s | 27.1 -> 32.2 | 88 -> 74 | 97.5% | 0.009 | 79 |
+| 25% | 12.2 -> 18.5 tok/s | 13.9 -> 21.8 | 160 -> 106 | 97.3% | 0.017 | 78 |
+
+- **Outputs:** compared with the exact model over 768 positions; the exact model has 79 of 80 on GSM8K. The loss on the
+  real next token did not rise. 10 small coding tasks all passed at 50% and at 25%, which is too easy to show a small loss.
+- **Not repeatable:** the picks depend on what is in memory, so a prompt can get another reply at temperature 0.
+- **Not tested:** long chats, long documents, agents, other languages, other Macs.
+
 ## Where the time goes
 
 A draft cycle of new code at 50%, in milliseconds (measured here; the shares are differences between runs):
@@ -102,8 +129,6 @@ benchmark ([llama.cpp #21385](https://github.com/ggml-org/llama.cpp/issues/21385
   or shrink its context there.
 - **Streaming does not start by itself** when memory is short; the share is chosen by hand.
 - **Working on the experts already in memory while the others load** could save about 6% at 50% (estimate).
-- **Preferring experts already in memory** when the router is nearly undecided cuts reads a lot on a sibling model
-  ([arXiv 2610.34721](https://arxiv.org/abs/2610.34721)), but it changes the outputs.
 - Long prompts through the server and several slots at once have not been measured with the store.
 
 The wider list of options, with sources and a design for a store that follows free memory, is in the

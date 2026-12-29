@@ -1198,6 +1198,15 @@ bool Qwen4Exp::a4_pred(const Layer& L) const {
   return on && a4_stream_ && store_ && !store_->complete() && li >= 0 && li + 1 < hi_;
 }
 
+Qwen35::RouteNear Qwen4Exp::a4_near(const Layer& L) const {
+  static const float lam = getenv("NI_STORE_NEAR") ? float(atof(getenv("NI_STORE_NEAR"))) : 0.0f;
+  static const int keep = getenv("NI_STORE_NEAR_KEEP") ? std::max(1, atoi(getenv("NI_STORE_NEAR_KEEP"))) : 5;
+  const int li = layer_index(L);
+  if (!(lam > 0.0f) || !a4_stream_ || !store_ || store_->complete() || li < 0 || cfg_.experts != 256 || cfg_.top_k > 8)
+    return {};
+  return {store_->table(li - lo_), lam, uint32_t(keep)};
+}
+
 void Qwen4Exp::a4_pred_seg(const Layer& L, std::vector<Seg>& segs) {
   if (a4_pred(L)) segs.push_back({&layers_[size_t(layer_index(L) + 1)].router, plog_});
 }
@@ -1209,9 +1218,12 @@ const Qwen35::ArenaExperts* Qwen4Exp::a4_rows_fetch(Encoder& e, const Layer& L, 
   const bool pred = a4_pred(L);
   if (pred) {  // the next layer's top-k of these rows (its logits came with this layer's router: a4_pred_seg)
     kp::Topk tp{uint32_t(cfg_.experts), uint32_t(cfg_.top_k), cfg_.norm_topk ? 1u : 0u};
-    e.use(pipe(cfg_.experts == 256 && cfg_.top_k <= 8 ? "moe_topk256_rows" : "moe_topk_rows"));
+    const RouteNear near = a4_near(layers_[size_t(li + 1)]);  // the choice the next layer will make
+    e.use(pipe(near.lam > 0.0f ? "moe_topk256_rows_near"
+                               : cfg_.experts == 256 && cfg_.top_k <= 8 ? "moe_topk256_rows" : "moe_topk_rows"));
     e.buf(0, plog_); e.buf(1, slog_); e.buf(2, pidx_); e.buf(3, pwts_);
     e.val(4, tp);
+    if (near.lam > 0.0f) near.bind(e);
     e.dispatch(uint32_t(R), 1, 1, 32);
   }
   store_->begin(e, li - lo_, ridx_, n, pred ? &pidx_ : nullptr, n, pred ? li + 1 - lo_ : -1, false, false, /*warm=*/true);

@@ -4,6 +4,7 @@
     python dora_chat.py --model qwen4 # Qwen4-35B-A3B: stronger, slower, about 24 GB of RAM
     python dora_chat.py --model qwen4 --experts 50  # half its experts in RAM, the rest read
                                       # from the SSD as needed: about 15 GB, slower
+                                      # (--fast-experts: faster, slightly different replies)
     python dora_chat.py --mode mtp    # the model's own multi-token prediction head
     python dora_chat.py --mode plain  # one token at a time
     python dora_chat.py --no-memory   # without long-term memory
@@ -1523,6 +1524,12 @@ def main():
         "from the SSD when a token needs them: less RAM, slower, the same replies "
         "(default: all of them, without the expert store)",
     )
+    parser.add_argument(
+        "--fast-experts",
+        action="store_true",
+        help="with --experts: an experiment that swaps up to 3 of a token's 8 experts for "
+        "ones already in RAM. Faster, but the replies change a little and are not repeatable",
+    )
     parser.add_argument("--max-tokens", type=int, default=2048, help="per reply")
     parser.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
@@ -1534,6 +1541,10 @@ def main():
         parser.error("--experts is for --model qwen4")
     if args.experts is not None and not 5 <= args.experts <= 100:
         parser.error("--experts takes a percentage from 5 to 100")
+    if args.fast_experts and args.experts is None:
+        parser.error("--fast-experts needs --experts")
+    if args.fast_experts:
+        os.environ.setdefault("NI_STORE_NEAR", "0.2")  # Dora's children inherit it
     if not os.path.exists(DORA):
         sys.exit(f"{DORA} not found. Build Dora, or set DORA_BIN to its path.")
 

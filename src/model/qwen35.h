@@ -589,6 +589,19 @@ class Qwen35 : public Model {
     Buffer a0, a1, slots;
     uint32_t off[9] = {};
   };
+  // NI_STORE_NEAR=<bias> (streamed experts, off by default, changes the output): decode and verify routing leans to
+  // experts that already have a slot (moe_topk256_rows_near). lam 0: the plain top-k
+  struct RouteNear {
+    Buffer slots;
+    float lam = 0.0f;
+    uint32_t keep = 0;
+    void bind(Encoder& e) const {
+      struct { float lam; uint32_t keep; } p{lam, keep};
+      e.buf(5, slots);
+      e.val(6, p);
+    }
+  };
+  virtual RouteNear a4_near(const Layer& L) const { (void)L; return {}; }
   // Decode / verify rows, once ridx_ holds their R * k routed ids: the store's handshake, then the layer's experts in
   // the arena (the *_slot row kernels); nullptr: the stacked planes, as loaded
   virtual const ArenaExperts* a4_rows_fetch(Encoder& e, const Layer& L, int R) {
